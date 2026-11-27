@@ -8,7 +8,7 @@ import { RecognitionSection } from './RecognitionSection';
 import { RecoverySettingsSection } from './RecoverySettingsSection';
 import { AnesthesiaSettingsSection } from './AnesthesiaSettingsSection';
 import { SyncSection } from './SyncSection';
-import { BrandLogo } from './brand';
+import { BrandAbout } from './brand';
 
 const ROUTES: RouteRu[] = ['в/в', 'в/м', 'п/к', 'внутрь', 'ингаляционно'];
 const CONC: Record<ConcUnit, string> = { 'mg/ml': 'мг/мл', 'mcg/ml': 'мкг/мл', percent: '%' };
@@ -57,7 +57,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   const getL = (s: Species, p: string) => limits.find(t => t.species === s && t.parameter === p);
   const setDrugNum = (d: Drug, k: 'minDose' | 'maxDose' | 'defaultConcentration' | 'repeatIntervalMin', v: number | null) => save(() => saveWithAudit(db.drugs, 'Drug', { ...d, [k]: v }));
 
-  return <><div className="main"><BrandLogo /><div className="cols cols-eq">
+  return <><div className="main"><div className="cols cols-eq">
     <div className="g">
       <section className="card"><div className="h">Добавить препарат в справочник</div><div className="g">
         <div className="g g2">
@@ -149,6 +149,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   <EquipmentSection onSaved={fn => void save(fn)} />
   <RecognitionSection onSaved={fn => void save(fn)} />
   <SyncSection />
+  <BrandAbout />
   </div>
   <div className="bar"><span className="muted">Изменения сохраняются сразу и попадают в историю правок</span><div style={{ flex: 1 }} /><button className="btn sec" onClick={() => go('/')}>Готово</button></div></>;
 }

@@ -1,5 +1,9 @@
+import pkg from '../../package.json';
+
 const base = import.meta.env.BASE_URL;
 const ALT = 'Крымский ветеринарный госпиталь';
+export const APP_VERSION = pkg.version;
+export const APP_NAME = 'Анестезиологическая карта';
 
 /** Белый знак 28–32 px для шапки списка карт (тёмная тема). */
 export function BrandMark() {
@@ -8,7 +12,7 @@ export function BrandMark() {
   );
 }
 
-/** Полный белый логотип для Настроек, без подложки. */
+/** Полный белый логотип, без подложки. */
 export function BrandLogo() {
   return (
     <img className="brand-logo" src={`${base}brand/logo-full-white.svg`} alt={ALT} />
@@ -19,5 +23,16 @@ export function BrandLogo() {
 export function BrandPrintLogo() {
   return (
     <img className="pdoc-logo" src={`${base}brand/logo-full.svg`} alt={ALT} />
+  );
+}
+
+/** Низ Настроек: «О программе», логотип по центру ≥240 px и версия модуля. */
+export function BrandAbout() {
+  return (
+    <section className="about-brand" aria-label="О программе">
+      <div className="about-brand-h">О программе</div>
+      <BrandLogo />
+      <div className="about-ver">{APP_NAME} · версия {APP_VERSION}</div>
+    </section>
   );
 }
