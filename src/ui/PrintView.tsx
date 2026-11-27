@@ -7,6 +7,7 @@ import { go, goToCaseList } from './App';
 import { formatTickGas, gasColumnLabel, resolveCaseGas } from '../core/gas';
 import { formatVolumeMl, infusionChangesText, infusionVolumeMl, liveInfusions, startedAtOf } from '../core/infusions';
 import { formatAnestheticLine, guidanceLabel, liveBlocks, sideLabel } from '../core/regional';
+import { BrandPrintLogo } from './brand';
 
 
 const PHASE_RU: Record<string, string> = { premed: 'Премедикация', induction: 'Индукция', maintenance: 'Поддержание', recovery: 'Пробуждение', cpr: 'СЛР' };
@@ -50,7 +51,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
   const comps = [...(r.complications ?? []), ...(r.otherComplication?.trim() ? [r.otherComplication.trim()] : [])];
   return <div className="pdoc-page">
     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
-      <div><h1>Анестезиологическая карта № {c.number}</h1><div className="psub">{clinicName}</div></div>
+      <div className="pdoc-brand"><BrandPrintLogo /><div><h1>Анестезиологическая карта № {c.number}</h1><div className="psub">{clinicName}</div></div></div>
       <div className="psub" style={{ textAlign: 'right' }}>{new Date(c.date).toLocaleDateString('ru-RU')}</div>
     </div>
     <h2>Пациент</h2>

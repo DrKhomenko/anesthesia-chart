@@ -16,6 +16,7 @@ import { TimerBar } from './TimerBar';
 import { installReminderAudioUnlock } from './reminderAudio';
 import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
+import { BrandMark } from './brand';
 
 export const STAGES: { key: Stage; ru: string }[] = [
   { key: 'header', ru: 'Шапка' }, { key: 'premed', ru: 'Премедикация' }, { key: 'induction', ru: 'Индукция' },
@@ -70,6 +71,7 @@ export function App() {
       {route.v !== 'list' && <button type="button" className="btn sm sec to-cards" onClick={() => void goToCaseList()}>Карты</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => requestTimerStart({ type: 'free' })} aria-label="Таймер">⏱</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => setDictating(true)} aria-label="Диктовка">🎤</button>}
+      {route.v === 'list' && <BrandMark />}
       <div className="pt"><b>{title}</b><span>{sub}</span></div>
       {route.v === 'case' ? <nav className="steps">{STAGES.map((s, i) =>
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
