@@ -135,6 +135,14 @@ export interface LocalSettings {
   /** Синхронизация (по умолчанию выключена). Всё хранится только на этом устройстве. */
   syncEnabled?: boolean; syncUrl?: string; syncAnonKey?: string; syncEmail?: string;
   syncRefreshToken?: string; syncLastPulledAt?: string | null; syncLastOkAt?: string | null; syncLastError?: string | null;
+  /** Куда синхронизируемся: 'icu' — сервер клиники, 'supabase' — запасной. Нет поля — настройки до переезда на сервер клиники. */
+  syncProvider?: 'icu' | 'supabase';
+  /** provider|адрес сервера, с которым уже работали: при смене курсор сбрасывается, все записи встают в очередь заново. */
+  syncServerKey?: string;
+  /** Устройство было подключено к Supabase — показать «Войдите на новый сервер клиники». */
+  syncMigratedFrom?: 'supabase' | null;
+  syncNeedsLogin?: boolean; syncLastErrorTech?: string | null; syncLastAttemptAt?: string | null;
+  syncLastPushed?: number; syncLastReceived?: number; syncLastPulled?: number; syncLastConflicts?: number; syncLastFailedCount?: number; syncLastFailedDetail?: string | null;
   /** Напоминание внести показатели: интервал в минутах и выключатель (дублируется переключателем на экране анестезии). */
   reminderIntervalMin?: number; reminderEnabled?: boolean;
 }
@@ -296,7 +304,15 @@ export class ChartDB extends Dexie {
 }
 export const db = new ChartDB();
 
-export const uuid = () => crypto.randomUUID();
+/** UUID v4. crypto.randomUUID есть только в Safari 15.4+, поэтому на старых iPad — запасной вариант через getRandomValues. */
+export const uuid = (): string => {
+  const c = globalThis.crypto;
+  if (typeof c?.randomUUID === 'function') return c.randomUUID();
+  const b = c.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+};
 export const now = () => new Date().toISOString();
 export function deviceId(): string {
   try { let d = localStorage.getItem('deviceId'); if (!d) { d = uuid(); localStorage.setItem('deviceId', d); } return d; } catch { return 'test-device'; }
@@ -539,7 +555,9 @@ export async function saveLocalSettings(next: LocalSettings, database: ChartDB =
 export async function updateLocalSettings(patch: Partial<LocalSettings>, database: ChartDB = db): Promise<LocalSettings> {
   return database.transaction('rw', database.localSettings, async () => {
     const cur = await getLocalSettings(database);
-    const next: LocalSettings = { ...cur, ...patch, id: LOCAL_SETTINGS_ID };
+    // Слияние: поля, которых нет в patch (или они undefined), остаются как были. Очистить поле можно только явным null/''.
+    const next: LocalSettings = { ...cur, id: LOCAL_SETTINGS_ID };
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) (next as unknown as Record<string, unknown>)[k] = v;
     await database.localSettings.put(next);
     return next;
   });

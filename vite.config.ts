@@ -19,6 +19,8 @@ export default defineConfig({
       clientsClaim: true,
     },
   })],
+  // iPad/iPhone со старым Safari (15): не использовать более новый синтаксис.
+  build: { target: ['es2020', 'safari15'] },
   preview: { host: true, allowedHosts: true },
   server: { host: true, allowedHosts: true },
 });
