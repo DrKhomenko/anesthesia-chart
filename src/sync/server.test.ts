@@ -255,6 +255,12 @@ describe('переезд с Supabase и статус', () => {
     expect(await migrateSyncSettings()).toEqual(s); // повторно ничего не меняет
     vi.unstubAllGlobals();
   });
+  it('явный выбор запасного сервера тоже переводится на сервер клиники', async () => {
+    await appDb.delete(); await appDb.open();
+    await appDb.localSettings.put({ ...defaultLocalSettings(), id: LOCAL_SETTINGS_ID, syncProvider: 'supabase', syncEnabled: true, syncUrl: 'https://zaunkcdfafctqmyqmnhv.supabase.co', syncAnonKey: 'eyJ-anon', syncEmail: 'a@b.ru', syncRefreshToken: 'old', syncServerKey: 'supabase|https://zaunkcdfafctqmyqmnhv.supabase.co', syncLastPulledAt: '{"cases":"x"}' });
+    const s = await migrateSyncSettings();
+    expect(s).toMatchObject({ syncProvider: 'icu', syncUrl: DEFAULT_ICU_URL, syncRefreshToken: '', syncNeedsLogin: true, syncMigratedFrom: 'supabase', syncLastPulledAt: null, syncEmail: 'a@b.ru', syncServerKey: '' });
+  });
   it('syncStatus: одна строка, цвета и причины', () => {
     const base = { ...defaultLocalSettings(), syncProvider: 'icu' as const, syncEnabled: true, syncRefreshToken: 'R', syncUrl: 'https://x' };
     expect(syncStatus({ ...base, syncRefreshToken: '' }, false, true).level).toBe('off');

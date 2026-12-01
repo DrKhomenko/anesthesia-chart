@@ -66,18 +66,15 @@ export function parseCursor(s: string | null | undefined): Cursor {
 export function normalizeUrl(u: string): string { return u.trim().replace(/\/+$/, ''); }
 /** Только https; http допустим лишь для localhost (проверка на своём компьютере). */
 export function validServerUrl(u: string): boolean { return /^(https:\/\/[^\s/]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/i.test(normalizeUrl(u)); }
-export const validSupabaseUrl = validServerUrl;
-
 // ---------- Серверы ----------
-/** Сервер клиники (VPS) — основной. Адрес меняется в Настройках → Синхронизация → «Сервер синхронизации». */
+/** Сервер клиники (VPS). Адрес можно поменять в Настройках → Синхронизация → «Сервер синхронизации». */
 export const DEFAULT_ICU_URL = 'https://icu.152-234-212-35.sslip.io';
-export const DEFAULT_SUPABASE_URL = 'https://zaunkcdfafctqmyqmnhv.supabase.co';
-/** Публичный (anon) ключ проекта — не секрет; доступ к данным даёт только вход пользователя клиники и RLS. */
-export const DEFAULT_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InphdW5rY2RmYWZjdHFteXFtbmh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2ODI1MDIsImV4cCI6MjExMTI1ODUwMn0.3QMDxaDqKvyzXlLJRX1CyCoJTLo175IzZim1-0et6iA';
-export type Provider = 'icu' | 'supabase';
-export const PROVIDER_LABEL: Record<Provider, string> = { icu: 'Сервер клиники', supabase: 'Supabase (запасной)' };
+/** 'supabase' встречается только в уже сохранённых настройках старых версий — переезд переводит их на 'icu'. */
+export type Provider = 'icu';
+export type LegacyProvider = 'icu' | 'supabase';
+export const SERVER_LABEL = 'Сервер клиники';
 /** Ключ сервера: при его смене курсор забора сбрасывается, а все локальные записи снова встают в очередь на отправку. */
-export const serverKeyOf = (provider: Provider, url: string): string => `${provider}|${normalizeUrl(url).toLowerCase()}`;
+export const serverKeyOf = (provider: string, url: string): string => `${provider}|${normalizeUrl(url).toLowerCase()}`;
 export const hostOf = (url: string): string => normalizeUrl(url).replace(/^https?:\/\//i, '');
 
 // ---------- Справочники, заводимые на каждом устройстве при первом запуске: одно и то же по смыслу, но с разными id ----------
@@ -146,11 +143,9 @@ export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: S
     let message: string;
     if (/invalid login|invalid_credentials/i.test(e.message) || e.code === 'invalid_credentials') message = `Неверная почта или пароль ${at}. ${raw}`;
     else if (needsRelogin(e)) message = `Вход устарел — войдите заново. ${raw}`;
-    else if (/invalid api key/i.test(e.message)) message = `Неверный публичный ключ проекта. ${raw}`;
     else if (e.status === 401 || e.status === 403) message = `Нет доступа ${at} (вход не принят сервером или запрещено правилами доступа). ${raw}`;
     else if (e.status === 429) message = `${e.message} (HTTP 429)`;
-    else if (opts?.provider !== 'supabase' && (e.status === 404 || e.status === 405)) message = `Сервер клиники не нашёл нужный адрес ${at} — проверьте адрес сервера в Настройках или обновление сервиса. ${raw}`;
-    else if (e.status === 404 || e.status === 405 || /PGRST20[25]|42P01|42883|could not find the (table|function)/i.test(e.message)) message = `В Supabase не найдены таблицы наркозной карты — не применена схема. ${raw}`;
+    else if (e.status === 404 || e.status === 405) message = `Сервер клиники не нашёл нужный адрес ${at} — проверьте адрес сервера в Настройках или обновление сервиса. ${raw}`;
     else if (e.status >= 500) message = `Сервер временно не отвечает ${at}. ${raw}`;
     else message = `Ошибка сервера ${at}. ${raw}`;
     return { message, tech, network: false, step };

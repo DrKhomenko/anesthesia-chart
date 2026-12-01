@@ -25,7 +25,6 @@ describe('syncSkipReason', () => {
     expect(syncSkipReason(signedIn, false)).toBe('нет сети');
     expect(syncSkipReason({ ...signedIn, syncEnabled: false }, true)).toBe('синхронизация выключена');
     expect(syncSkipReason({ ...signedIn, syncUrl: '' }, true)).toBe('не указан адрес сервера');
-    expect(syncSkipReason({ ...signedIn, syncProvider: 'supabase', syncAnonKey: '' }, true)).toBe('не указан адрес сервера');
     expect(syncSkipReason({ ...signedIn, syncRefreshToken: '' }, true)).toBe('нет входа — войдите почтой и паролем');
     expect(syncSkipReason({ ...signedIn, syncRefreshToken: '', syncNeedsLogin: true }, true)).toBe('нужно войти на новый сервер клиники');
     expect(syncSkipReason({ ...signedIn, syncRefreshToken: undefined }, true)).toBe('нет входа — войдите почтой и паролем');

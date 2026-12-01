@@ -32,33 +32,6 @@ async function send(url: string, init: RequestInit, step: SyncStep): Promise<any
 const toSession = (b: any): Session => ({ accessToken: b.access_token, refreshToken: b.refresh_token, expiresAt: Date.now() + (Number(b.expires_in) || 3600) * 1000 });
 const unexpected = (step: SyncStep, v: unknown) => new SyncHttpError(200, 'Сервер вернул неожиданный ответ', '', clip(JSON.stringify(v) ?? ''), step);
 
-// ---------- Supabase (запасной) ----------
-/** Вход общей учётной записью клиники (Supabase Auth, email + пароль). Пароль не сохраняется. */
-export async function signIn(url: string, anonKey: string, email: string, password: string): Promise<Session> {
-  return toSession(await send(`${normalizeUrl(url)}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }, 'signin'));
-}
-export async function refreshSession(url: string, anonKey: string, refreshToken: string): Promise<Session> {
-  return toSession(await send(`${normalizeUrl(url)}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) }, 'refresh'));
-}
-export function httpClient(url: string, anonKey: string, accessToken: string): SyncClient {
-  const base = normalizeUrl(url);
-  const h = { apikey: anonKey, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
-  return {
-    async push(rows) {
-      if (!rows.length) return [];
-      const res = await send(`${base}/rest/v1/rpc/sync_push`, { method: 'POST', headers: h, body: JSON.stringify({ p_rows: rows }) }, 'push');
-      return Array.isArray(res) ? res.map(String) : [];
-    },
-    async pull(table, since, limit) {
-      const q = new URLSearchParams({ select: '*', order: 'server_updated_at.asc', limit: String(limit) });
-      if (since) q.set('server_updated_at', `gt.${since}`);
-      const rows = await send(`${base}/rest/v1/${table}?${q}`, { headers: h }, 'pull');
-      if (!Array.isArray(rows)) throw unexpected('pull', rows);
-      return (rows as any[]).map(r => ({ ...r, tbl: table === 'cases' ? 'cases' : r.tbl }));
-    },
-  };
-}
-
 // ---------- Сервер клиники (свой VPS): тот же вход, что у модуля ОРИТ, своё пространство /anesthesia/sync ----------
 export async function icuSignIn(url: string, email: string, password: string): Promise<Session> {
   return toSession(await send(`${normalizeUrl(url)}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }, 'signin'));

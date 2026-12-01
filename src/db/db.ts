@@ -135,7 +135,7 @@ export interface LocalSettings {
   /** Синхронизация (по умолчанию выключена). Всё хранится только на этом устройстве. */
   syncEnabled?: boolean; syncUrl?: string; syncAnonKey?: string; syncEmail?: string;
   syncRefreshToken?: string; syncLastPulledAt?: string | null; syncLastOkAt?: string | null; syncLastError?: string | null;
-  /** Куда синхронизируемся: 'icu' — сервер клиники, 'supabase' — запасной. Нет поля — настройки до переезда на сервер клиники. */
+  /** Куда синхронизируемся. 'supabase' может остаться в старых данных до переезда на сервер клиники. */
   syncProvider?: 'icu' | 'supabase';
   /** provider|адрес сервера, с которым уже работали: при смене курсор сбрасывается, все записи встают в очередь заново. */
   syncServerKey?: string;
