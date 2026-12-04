@@ -1,6 +1,7 @@
 // Разбор текста OCR, проверка уверенности и рамок, обход полей шаблона. Сам движок (tesseract) подключается снаружи.
 import type { DeviceField, FieldRegion } from './devices';
 import { cropRegion, hasInk, locateGlyphs, preprocessCrop, type Pix } from './geom';
+import { cropGlareRatio, GLARE_RATIO_LIMIT } from './paddleRec';
 import {
   emptyValues, isBlankToken, isOutOfRange, parseDeviceTime, parseLooseNumber, parseNibp,
   type ParsedReading, type ParsedValue,
@@ -25,7 +26,7 @@ export function whitelistFor(kind: OcrKind): string {
     default: return OCR_DIGIT_WHITELIST;
   }
 }
-export type OcrReason = 'ok' | 'unreadable' | 'low-confidence' | 'out-of-range' | 'no-region';
+export type OcrReason = 'ok' | 'unreadable' | 'low-confidence' | 'out-of-range' | 'no-region' | 'needs-check' | 'glare';
 export type OcrFn = (pix: Pix, kind: OcrKind, opts?: OcrOpts) => Promise<{ text: string; confidence: number }>;
 
 export interface FieldOcrResult {
@@ -44,12 +45,6 @@ export interface RecognizeFieldsResult extends ParsedReading {
 function looksLikeIE(s: string): string | null {
   const t = s.trim().replace(/\s+/g, '').replace('/', ':');
   if (/^\d+:\d+$/.test(t)) return t;
-  // двоеточие потеряно совсем: «12» в поле I:E — это 1:2
-  const two = /^([1-4])([1-8])$/.exec(t);
-  if (two) return `${two[1]}:${two[2]}`;
-  // двоеточие часто читается как точка: «1.2» при I:E 1:2
-  const m = /^(\d+)[.,](\d+)$/.exec(t);
-  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 4 && Number(m[2]) >= 1 && Number(m[2]) <= 8) return `${m[1]}:${m[2]}`;
   return null;
 }
 
@@ -75,7 +70,7 @@ export function bestNumberInText(raw: string, field: DeviceField): number | null
 
 function digitLen(n: number): number { return String(n).replace('.', '').length; }
 
-export function acceptOcrValue(field: DeviceField, rawText: string, confidence: number, minConf = MIN_OCR_CONFIDENCE): FieldOcrResult {
+export function acceptOcrValue(field: DeviceField, rawText: string, confidence: number, minConf = MIN_OCR_CONFIDENCE, expectedDigitCount?: number): FieldOcrResult {
   const raw = (rawText ?? '').replace(/\s+/g, ' ').trim();
   const base = { key: field.key, raw, confidence, value: null as ParsedValue, reason: 'unreadable' as OcrReason };
   if (!raw || isBlankToken(raw)) return { ...base, reason: 'unreadable' };
@@ -90,9 +85,18 @@ export function acceptOcrValue(field: DeviceField, rawText: string, confidence: 
   if (field.kind === 'number') {
     const n = bestNumberInText(raw, field);
     if (n == null) return { ...base, reason: 'unreadable' };
+    const digits = digitLen(n);
+    // формат без клинических порогов: SpO₂ — не длиннее 3 знаков и не больше 100
+    if (field.key === 'spo2' && (n > 100 || digits > 3)) return { ...base, reason: 'needs-check' };
+    // лишние цифры при одном знаке в кропе (PEEP 3→32) или потерянная цифра при ≥2 знаках.
+    // расхождение на 1 при 2–3 знаках не трогаем: locateGlyphs на блике часто недосчитывает «100»/«142».
+    if (expectedDigitCount != null && expectedDigitCount > 0) {
+      if (expectedDigitCount === 1 && digits >= 2) return { ...base, reason: 'needs-check' };
+      if (expectedDigitCount >= 2 && digits === 1) return { ...base, reason: 'needs-check' };
+    }
     if (isOutOfRange(field, n)) return { ...base, value: n, reason: 'out-of-range' };
     // однозначный фрагмент («1» вместо «12») при низкой уверенности не принимаем
-    if (digitLen(n) === 1 && confidence < 25) return { ...base, reason: 'low-confidence' };
+    if (digits === 1 && confidence < 25) return { ...base, reason: 'low-confidence' };
     if (confidence < minConf && !isCleanNumericText(raw, n)) return { ...base, reason: 'low-confidence' };
     return { ...base, value: n, reason: 'ok' };
   }
@@ -112,6 +116,9 @@ export function acceptOcrValue(field: DeviceField, rawText: string, confidence: 
 export function acceptNibp(rawText: string, confidence: number, minConf = MIN_OCR_CONFIDENCE): { sys: number | null; dia: number | null; map: number | null; reason: OcrReason; raw: string } {
   const raw = (rawText ?? '').replace(/\s+/g, '').trim();
   if (!raw || isBlankToken(raw) || /^(?:[.\-–—_*]+\/){1,3}[.\-–—_*]+$/.test(raw))
+    return { sys: null, dia: null, map: null, reason: 'unreadable', raw };
+  // на экране НИАД всегда с «/»; строка без дроби — мусор (манжета, прочерки)
+  if (!/\d\s*\/\s*\d/.test(raw))
     return { sys: null, dia: null, map: null, reason: 'unreadable', raw };
   if (confidence < minConf) return { sys: null, dia: null, map: null, reason: 'low-confidence', raw };
   const n = parseNibp(raw);
@@ -164,8 +171,16 @@ function candOk(c: Cand, kind: OcrKind, field?: DeviceField): boolean {
  * Сначала ищем сами знаки внутри (расширенной) рамки и распознаём только их — без рамок кнопок и подписей.
  * Варианты: чистая маска знаков, полутон; строка, затем слово. Старый способ (вся рамка) — запасной.
  */
-async function ocrRegion(screen: Pix, region: FieldRegion, kind: OcrKind, ocr: OcrFn, field?: DeviceField, useGlyphs = true): Promise<{ text: string; confidence: number; empty: boolean }> {
+async function ocrRegion(screen: Pix, region: FieldRegion, kind: OcrKind, ocr: OcrFn, field?: DeviceField, useGlyphs = true, colorCrops = false): Promise<{ text: string; confidence: number; empty: boolean; glare?: boolean; digitCount?: number }> {
   const cands: Cand[] = [];
+  if (colorCrops) {
+    const rawCrop = cropRegion(screen, region);
+    if (cropGlareRatio(rawCrop) > GLARE_RATIO_LIMIT) return { text: '', confidence: 0, empty: true, glare: true };
+    const smart = useGlyphs ? locateGlyphs(screen, region, { minRel: kind === 'nibp' ? 0.4 : 0.6 }) : null;
+    const r = await ocr(rawCrop, kind);
+    const text = (r.text ?? '').trim();
+    return { text, confidence: r.confidence, empty: !text, digitCount: smart?.digitCount };
+  }
   const smart = useGlyphs && locateGlyphs(screen, region, { minRel: kind === 'nibp' ? 0.4 : 0.6 });
   if (smart) {
     const g = smart;
@@ -192,7 +207,8 @@ async function ocrRegion(screen: Pix, region: FieldRegion, kind: OcrKind, ocr: O
       }
     }
     const best = pickOcrCandidate(cands, field);
-    return best.empty ? best : { ...best, confidence: Math.min(100, best.confidence) };
+    const dc = g.digitCount;
+    return best.empty ? { ...best, digitCount: dc } : { ...best, confidence: Math.min(100, best.confidence), digitCount: dc };
   }
   // знаков не нашли — прочерк или пусто; старый путь только как запасной
   const rawCrop = cropRegion(screen, region);
@@ -212,17 +228,21 @@ export async function recognizeFields(opts: {
   ocr: OcrFn;
   minConfidence?: number;
   now?: Date;
+  colorCrops?: boolean;
 }): Promise<RecognizeFieldsResult> {
   const { screen, fields, regions, ocr } = opts;
   const minConf = opts.minConfidence ?? MIN_OCR_CONFIDENCE;
+  const colorCrops = !!opts.colorCrops;
   const values = emptyValues(fields);
   const flags: Record<string, OcrReason> = {};
   const details: FieldOcrResult[] = [];
   let deviceTimeRaw: string | null = null;
 
   if (regions[DEVICE_TIME_REGION_KEY]) {
-    const r = await ocrRegion(screen, regions[DEVICE_TIME_REGION_KEY], 'digits', ocr, undefined, false);
-    if (!r.empty) {
+    const r = await ocrRegion(screen, regions[DEVICE_TIME_REGION_KEY], 'digits', ocr, undefined, false, colorCrops);
+    if (r.glare) {
+      // время устройства не пишем в карту как поле; просто пропускаем
+    } else if (!r.empty) {
       const parsed = parseDeviceTime(r.text, opts.now ?? new Date());
       if (parsed) deviceTimeRaw = r.text.replace(/\s+/g, ' ').trim();
     }
@@ -230,8 +250,10 @@ export async function recognizeFields(opts: {
 
   const nibpFields = fields.filter(f => f.key === 'nibpSys' || f.key === 'nibpDia' || f.key === 'nibpMap');
   if (nibpFields.length && regions[NIBP_REGION_KEY]) {
-    const r = await ocrRegion(screen, regions[NIBP_REGION_KEY], 'nibp', ocr);
-    const acc = acceptNibp(r.empty ? '' : r.text, r.confidence, minConf);
+    const r = await ocrRegion(screen, regions[NIBP_REGION_KEY], 'nibp', ocr, undefined, true, colorCrops);
+    const acc = r.glare
+      ? { sys: null, dia: null, map: null, reason: 'glare' as OcrReason, raw: '' }
+      : acceptNibp(r.empty ? '' : r.text, r.confidence, minConf);
     if (values.nibpSys !== undefined) values.nibpSys = acc.sys;
     if (values.nibpDia !== undefined) values.nibpDia = acc.dia;
     if (values.nibpMap !== undefined) values.nibpMap = acc.map;
@@ -251,10 +273,17 @@ export async function recognizeFields(opts: {
       continue;
     }
     const kind: OcrKind = f.kind === 'enum' ? 'text' : (f.key === 'setIE' ? 'ratio' : (f.kind === 'number' ? 'number' : 'digits'));
-    const r = await ocrRegion(screen, region, kind, ocr, f);
-    const acc = acceptOcrValue(f, r.empty ? '' : r.text, r.confidence, minConf);
+    const r = await ocrRegion(screen, region, kind, ocr, f, true, colorCrops);
+    if (r.glare) {
+      const acc: FieldOcrResult = { key: f.key, raw: '', value: null, confidence: r.confidence, reason: 'glare' };
+      values[f.key] = null;
+      details.push(acc);
+      flags[f.key] = 'glare';
+      continue;
+    }
+    const acc = acceptOcrValue(f, r.empty ? '' : r.text, r.confidence, minConf, r.digitCount);
     values[f.key] = acc.reason === 'out-of-range' ? acc.value : (acc.reason === 'ok' ? acc.value : null);
-    // вне рамки показываем прочитанное, но помечаем; низкая уверенность — пусто
+    // вне рамки показываем прочитанное, но помечаем; низкая уверенность и «проверьте» — пусто
     if (acc.reason === 'out-of-range') values[f.key] = acc.value;
     details.push(acc);
     if (acc.reason !== 'ok') flags[f.key] = acc.reason;
@@ -269,4 +298,6 @@ export const FLAG_HINT: Record<OcrReason, string> = {
   'low-confidence': 'низкая уверенность — проверьте',
   'out-of-range': 'вне рамки',
   'no-region': 'нет рамки в шаблоне',
+  'needs-check': 'проверьте',
+  glare: 'переснимите',
 };

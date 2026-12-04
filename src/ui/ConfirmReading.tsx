@@ -84,6 +84,9 @@ export function ConfirmReading({ state, onCancel, onConfirm }: {
         <TimePicker label="Время записи" value={at} onChange={setAt} />
       </div>
       <div className="sheet-body">
+        {state.flags && Object.values(state.flags).includes('glare') && (
+          <div className="warn" style={{ marginBottom: 12 }}>Часть цифр засвечена — переснимите</div>
+        )}
         {state.notice && <div className="warn" style={{ marginBottom: 12 }}>{state.notice}</div>}
         {state.mergeNote && <div className="note" style={{ marginBottom: 12 }}>{state.mergeNote}</div>}
         {state.previewUrl && <img className="previmg" src={state.previewUrl} alt="Снимок" />}

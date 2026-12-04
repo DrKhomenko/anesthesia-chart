@@ -27,6 +27,33 @@ if (!existsSync(trained)) {
   console.error('Missing public/ocr/eng.traineddata.gz — положите пакет языка в эту папку.');
   process.exit(1);
 }
-const sizes = [...files.map(([, to]) => to), 'eng.traineddata.gz']
-  .map(f => `${f} ${(statSync(join(dest, f)).size / 1024 / 1024).toFixed(2)} MB`);
-console.log('OCR assets:', sizes.join(', '));
+
+const paddleDest = join(web, 'public/ocr-paddle');
+mkdirSync(paddleDest, { recursive: true });
+const wasmFiles = [
+  ['node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.wasm'],
+  ['node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.mjs'],
+];
+for (const [from, to] of wasmFiles) {
+  const src = join(web, from);
+  if (!existsSync(src)) {
+    console.error('Missing', from);
+    process.exit(1);
+  }
+  copyFileSync(src, join(paddleDest, to));
+}
+for (const must of ['PP-OCRv6_rec_small.onnx', 'ppocrv6_dict.txt']) {
+  const f = join(paddleDest, must);
+  if (!existsSync(f)) {
+    console.error('Missing public/ocr-paddle/' + must);
+    process.exit(1);
+  }
+}
+
+const mb = f => `${(statSync(f).size / 1024 / 1024).toFixed(2)} MB`;
+const tess = [...files.map(([, to]) => to), 'eng.traineddata.gz']
+  .map(f => `${f} ${mb(join(dest, f))}`);
+const paddle = ['PP-OCRv6_rec_small.onnx', 'ppocrv6_dict.txt', 'ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs']
+  .map(f => `${f} ${mb(join(paddleDest, f))}`);
+console.log('OCR assets:', tess.join(', '));
+console.log('Paddle assets:', paddle.join(', '));

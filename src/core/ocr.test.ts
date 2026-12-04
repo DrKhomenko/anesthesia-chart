@@ -41,10 +41,33 @@ describe('acceptOcrValue', () => {
     expect(acceptOcrValue(hr, '---', 99).reason).toBe('unreadable');
     expect(acceptOcrValue(hr, 'abc', 99).reason).toBe('unreadable');
   });
-  it('I:E 1:2 и частая ошибка 1.2', () => {
+  it('I:E только в виде N:N (слэш можно), «1.2» не принимаем', () => {
     expect(acceptOcrValue(ie, '1:2', 80).value).toBe('1:2');
-    expect(acceptOcrValue(ie, '1.2', 80).value).toBe('1:2');
     expect(acceptOcrValue(ie, '1 / 2', 80).value).toBe('1:2');
+    expect(acceptOcrValue(ie, '1.2', 80).reason).toBe('unreadable');
+    expect(acceptOcrValue(ie, '12', 80).reason).toBe('unreadable');
+  });
+  it('SpO2 длиннее 3 знаков или больше 100 — «проверьте», значение не пишем', () => {
+    const r = acceptOcrValue(spo2, '108', 90);
+    expect(r.reason).toBe('needs-check');
+    expect(r.value).toBeNull();
+    expect(acceptOcrValue(spo2, '100', 90)).toMatchObject({ value: 100, reason: 'ok' });
+  });
+  it('несовпадение длины цифр с числом знаков — «проверьте» (PEEP 3→32)', () => {
+    const peep = MACHINE_FIELDS.find(f => f.key === 'peep')!;
+    const r = acceptOcrValue(peep, '32', 90, MIN_OCR_CONFIDENCE, 1);
+    expect(r.reason).toBe('needs-check');
+    expect(r.value).toBeNull();
+    expect(acceptOcrValue(peep, '3', 90, MIN_OCR_CONFIDENCE, 1)).toMatchObject({ value: 3, reason: 'ok' });
+    // пересчёт знаков (блик) не должен отвергать верное «100»
+    expect(acceptOcrValue(spo2, '100', 90, MIN_OCR_CONFIDENCE, 4)).toMatchObject({ value: 100, reason: 'ok' });
+    expect(acceptOcrValue(spo2, '100', 90, MIN_OCR_CONFIDENCE, 2)).toMatchObject({ value: 100, reason: 'ok' });
+  });
+  it('нашли 2 знака, а прочитали 1 цифру — не принимаем', () => {
+    const rr = MONITOR_FIELDS.find(f => f.key === 'rr')!;
+    const r = acceptOcrValue(rr, '2', 90, MIN_OCR_CONFIDENCE, 2);
+    expect(r.reason).toBe('needs-check');
+    expect(r.value).toBeNull();
   });
   it('режим PCV', () => {
     expect(acceptOcrValue(mode, 'PCV', 70).value).toBe('PCV');
@@ -65,6 +88,10 @@ describe('acceptNibp', () => {
   it('---/--- и измерение → пусто', () => {
     expect(acceptNibp('---/---', 90).reason).toBe('unreadable');
     expect(acceptNibp('--/--', 90).sys).toBeNull();
+  });
+  it('без дроби не записываем (манжета, мусор)', () => {
+    expect(acceptNibp('125708', 92).reason).toBe('unreadable');
+    expect(acceptNibp('--7-', 90).sys).toBeNull();
   });
   it('110/65/80', () => {
     const r = acceptNibp('110/65/80', 92);

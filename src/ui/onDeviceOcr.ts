@@ -1,4 +1,4 @@
-// Ленивая загрузка tesseract.js. Воркер, ядро и traineddata — с нашего origin, офлайн после первого визита.
+// Ленивая загрузка распознавателя. Сначала PP-OCRv6 (если есть WASM SIMD), иначе Tesseract.
 // В tesseract.js нет поддержки ImageData: loadImage делает new Uint8Array(imageData) → пустой буфер.
 // Поэтому в распознаватель передаём PNG-blob.
 import type { DeviceRec } from '../db/db';
@@ -7,6 +7,7 @@ import { recognizeFields, whitelistFor, type OcrFn, type RecognizeFieldsResult }
 import type { Pix } from '../core/geom';
 import type { PSM } from 'tesseract.js';
 import { errorText, releaseCanvas, stepError, withTimeout } from './errorText';
+import { getPaddleWorker, paddleAvailable, paddleOcr, prefetchPaddleOcr } from './paddleOcr';
 
 export const OCR_TIMEOUT_MS = 45_000;
 
@@ -63,7 +64,6 @@ async function getWorker(): Promise<import('tesseract.js').Worker> {
           gzip: true,
           cacheMethod: 'none',
           errorHandler: (err: unknown) => {
-            // иначе tesseract.js делает throw Error(data) вне промиса
             console.warn('tesseract:', errorText(err));
           },
         }),
@@ -100,7 +100,7 @@ export const browserOcr: OcrFn = async (pix, kind, opts) => {
   return { text: (data.text ?? '').trim(), confidence: data.confidence ?? 0 };
 };
 
-export async function recognizeOnDevice(opts: { screen: Pix; device: DeviceRec }): Promise<RecognizeFieldsResult> {
+async function runTess(opts: { screen: Pix; device: DeviceRec }): Promise<RecognizeFieldsResult> {
   const fields = fieldsFor(opts.device.type, opts.device.fieldKeys);
   try {
     await getWorker();
@@ -120,6 +120,24 @@ export async function recognizeOnDevice(opts: { screen: Pix; device: DeviceRec }
   }
 }
 
+export async function recognizeOnDevice(opts: { screen: Pix; device: DeviceRec }): Promise<RecognizeFieldsResult> {
+  const fields = fieldsFor(opts.device.type, opts.device.fieldKeys);
+  if (paddleAvailable()) {
+    try {
+      await getPaddleWorker();
+      return await withTimeout(
+        recognizeFields({ screen: opts.screen, fields, regions: opts.device.regions ?? {}, ocr: paddleOcr, colorCrops: true }),
+        120_000,
+        'превышено время ожидания',
+      );
+    } catch (e) {
+      console.warn('PaddleOCR недоступен, запасной движок:', errorText(e));
+    }
+  }
+  return runTess(opts);
+}
+
 export function prefetchOnDeviceOcr(): void {
-  void getWorker().catch(() => { workerPromise = null; });
+  if (paddleAvailable()) prefetchPaddleOcr();
+  else void getWorker().catch(() => { workerPromise = null; });
 }

@@ -57,9 +57,9 @@ describe('locateGlyphs', () => {
 });
 
 describe('разбор', () => {
-  it('I:E без двоеточия «12» → 1:2', () => {
+  it('I:E только N:N, «12» без двоеточия не принимаем', () => {
     const ie = MACHINE_FIELDS.find(f => f.key === 'setIE')!;
-    expect(acceptOcrValue(ie, '12', 80).value).toBe('1:2');
+    expect(acceptOcrValue(ie, '12', 80).reason).toBe('unreadable');
     expect(acceptOcrValue(ie, '1:2', 80).value).toBe('1:2');
   });
   it('whitelist по виду поля', () => {

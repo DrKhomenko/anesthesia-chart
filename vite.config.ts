@@ -13,13 +13,25 @@ export default defineConfig({
     workbox: {
       globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest,wasm,gz}'],
       maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+      globIgnores: ['**/ocr-paddle/**'],
       navigateFallback: 'index.html',
-      navigateFallbackDenylist: [/\/ocr\//],
+      navigateFallbackDenylist: [/\/ocr\//, /\/ocr-paddle\//],
       skipWaiting: true,
       clientsClaim: true,
+      runtimeCaching: [{
+        urlPattern: ({ url }) => url.pathname.includes('/ocr-paddle/'),
+        handler: 'CacheFirst',
+        options: {
+          cacheName: 'ocr-paddle',
+          expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 30 },
+          cacheableResponse: { statuses: [0, 200] },
+        },
+      }],
     },
   })],
   // iPad/iPhone со старым Safari (15): не использовать более новый синтаксис.
+  // onnxruntime-web: не вшивать 29 MB jsep.wasm в бандл, wasm берём из /ocr-paddle/.
+  resolve: { conditions: ['onnxruntime-web-use-extern-wasm'] },
   build: { target: ['es2020', 'safari15'] },
   preview: { host: true, allowedHosts: true },
   server: { host: true, allowedHosts: true },
