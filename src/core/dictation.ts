@@ -7,6 +7,7 @@
 
 import { consumeRuNumber, normalizeVoiceText, tokenize, VOICE_DICT } from './voiceParse';
 import { fmt } from './logic';
+import { APPROVED_DRUG_NAMES, catalogMatchesOfficial, officialDrugName, isApprovedDrug } from './formulary';
 
 export type DictRoute = 'в/в' | 'в/м' | 'п/к' | 'внутрь';
 export type DictSpecies = 'dog' | 'cat';
@@ -17,16 +18,16 @@ export interface DictDrugRef { id: string; name: string; genericName?: string }
 /** Словарь. Править здесь. Слово — начало слова (окончания «залетила», «цефтриаксона» подхватываются до 4 букв). Опиоидов и кетамина в клинике нет, их здесь нет. */
 export const DICTATION_DICT = {
   drugs: [
-    { name: 'Золетил', words: ['золетил', 'залетил', 'залетел', 'золетел', 'зелетил', 'золотил', 'золитил', 'zoletil'] },
+    { name: 'Тилетамин + золазепам (Золетил)', words: ['золетил', 'залетил', 'залетел', 'золетел', 'зелетил', 'золотил', 'золитил', 'zoletil'] },
     { name: 'Цефтриаксон', words: ['цефтриаксон', 'цефтриоксон', 'цефтриаксан', 'цефтриаксин', 'цефтреаксон', 'ceftriaxone'] },
     { name: 'Цефазолин', words: ['цефазолин', 'цефозолин', 'cefazolin'] },
     { name: 'Пропофол', words: ['пропофол', 'пропафол', 'propofol'] },
-    { name: 'Дексдомитор', words: ['дексдомитор', 'дексмедетомидин', 'дексдометор', 'dexdomitor'] },
-    { name: 'Антиседан', words: ['антиседан', 'атипамезол', 'antisedan'] },
+    { name: 'Дексмедетомидин', words: ['дексдомитор', 'дексмедетомидин', 'дексдометор', 'dexdomitor'] },
+    { name: 'Атипамезол', words: ['антиседан', 'атипамезол', 'antisedan'] },
     { name: 'Атропин', words: ['атропин', 'atropine'] },
     { name: 'Дексаметазон', words: ['дексаметазон', 'dexamethasone'] },
     { name: 'Мелоксикам', words: ['мелоксикам', 'метакам', 'meloxicam'] },
-    { name: 'Церения', words: ['церения', 'маропитант', 'cerenia'] },
+    { name: 'Маропитант', words: ['церения', 'маропитант', 'cerenia'] },
     { name: 'Ондансетрон', words: ['ондансетрон', 'ondansetron'] },
   ] as { name: string; words: string[] }[],
   species: {
@@ -221,24 +222,52 @@ function stemOf(word: string): string {
 
 export function buildDrugEntries(formulary: readonly DictDrugRef[] = []): DrugEntry[] {
   const entries: DrugEntry[] = [];
-  const used = new Set<string>();
-  for (const d of formulary) {
+  const usedCatalog = new Set<string>();
+
+  const pushStems = (stems: string[][], name: string) => {
+    const words = firstAlpha(name);
+    if (words.length && words[0].length >= 4) stems.push(words.map(stemOf));
+    else if (words.length) stems.push(words.map(stemOf));
+  };
+
+  for (const official of APPROVED_DRUG_NAMES) {
     const stems: string[][] = [];
-    for (const nm of [d.name, d.genericName ?? '']) {
-      const words = firstAlpha(nm);
-      if (words.length && words[0].length >= 4) stems.push(words.map(stemOf));
+    pushStems(stems, official);
+    const catalog = formulary.filter(d =>
+      catalogMatchesOfficial(d.name, official) || catalogMatchesOfficial(d.genericName ?? '', official));
+    for (const d of catalog) {
+      usedCatalog.add(d.id);
+      pushStems(stems, d.name);
+      if (d.genericName) pushStems(stems, d.genericName);
     }
     if (!stems.length) continue;
-    entries.push({ name: d.name, drugId: d.id, isNew: false, stems });
+    entries.push({ name: official, drugId: catalog[0]?.id ?? null, isNew: false, stems });
   }
+
   for (const dd of DICTATION_DICT.drugs) {
-    const canon = stemOf(firstAlpha(dd.name)[0]);
-    const inForm = entries.find(e => e.stems.some(s => s[0] === canon || s[0].startsWith(canon) || canon.startsWith(s[0])));
+    const official = officialDrugName(dd.name);
+    const first = firstAlpha(dd.name)[0];
+    const canon = first ? stemOf(first) : stemOf(norm1(dd.name));
     const syn = dd.words.map(w => [stemOf(norm1(w))]);
-    if (inForm) { inForm.stems.push(...syn); used.add(dd.name); continue; }
-    entries.push({ name: dd.name, drugId: null, isNew: true, stems: [[canon], ...syn] });
+    if (official) {
+      const inForm = entries.find(e => e.name === official);
+      if (inForm) { inForm.stems.push([canon], ...syn); continue; }
+    }
+    const hit = formulary.find(d =>
+      !usedCatalog.has(d.id) && (d.name.trim().toLowerCase() === dd.name.trim().toLowerCase()
+        || (d.genericName ?? '').trim().toLowerCase() === dd.name.trim().toLowerCase()));
+    if (hit) usedCatalog.add(hit.id);
+    entries.push({ name: dd.name, drugId: hit?.id ?? null, isNew: true, stems: [[canon], ...syn] });
   }
-  // «Золетил» в справочнике — подхватить и синонимы-ошибки распознавания
+
+  for (const d of formulary) {
+    if (usedCatalog.has(d.id)) continue;
+    const stems: string[][] = [];
+    pushStems(stems, d.name);
+    if (d.genericName) pushStems(stems, d.genericName);
+    if (!stems.length) continue;
+    entries.push({ name: d.name, drugId: d.id, isNew: !isApprovedDrug(d.name), stems });
+  }
   return entries;
 }
 

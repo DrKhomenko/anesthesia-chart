@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect } from 'vitest';
-import { ChartDB, saveWithAudit, seed, newCase, softDelete, addBreed, addDrugToFormulary, STARTER_BREEDS, CLINIC_SETTINGS_ID, LOCAL_SETTINGS_ID, upsertVitalTick, valuesToTickPatch, getLocalSettings, saveLocalSettings, updateLocalSettings, ensureRegionalDefaults, clinicBlockNames, clinicLocalAnesthetics, meta } from './db';
+import { ChartDB, saveWithAudit, seed, newCase, softDelete, addBreed, addDrugToFormulary, newNamedDrugAdmin, newDrugAdmin, repeatDrugAdmin, STARTER_BREEDS, CLINIC_SETTINGS_ID, LOCAL_SETTINGS_ID, upsertVitalTick, valuesToTickPatch, getLocalSettings, saveLocalSettings, updateLocalSettings, ensureRegionalDefaults, clinicBlockNames, clinicLocalAnesthetics, meta } from './db';
 import { PRESET_UMEC12_ID, PRESET_WATO_ID } from '../core/devices';
 
 describe('db', () => {
@@ -168,5 +168,51 @@ describe('настройки устройства: слияние, а не за�
     await updateLocalSettings({ reminderEnabled: true }, d);
     expect((await getLocalSettings(d)).syncRefreshToken).toBe('keep-me');
     expect((await getLocalSettings(d)).reminderEnabled).toBe(true);
+  });
+});
+
+describe('введения вне справочника', () => {
+  it('запись в наркоз не пополняет db.drugs и несёт флаг; старое введение без флага читается', async () => {
+    const d = new ChartDB('off-form-' + Math.random());
+    await seed(d);
+    expect(await d.drugs.count()).toBe(0);
+    const c = { ...newCase(), weightKg: '10', anesthesiologist: 'АК' };
+    await saveWithAudit(d.cases, 'Case', c, { database: d, caseId: c.id });
+    const row = newNamedDrugAdmin(c, 'Цефтриаксон', { phase: 'induction' });
+    expect(row.offFormulary).toBe(true);
+    expect(row.drugNameSnapshot).toBe('Цефтриаксон');
+    expect(row.drugId).toBe('');
+    await saveWithAudit(d.drugAdmins, 'DrugAdmin', row, { database: d, caseId: c.id });
+    expect(await d.drugs.count()).toBe(0);
+    const loaded = await d.drugAdmins.get(row.id);
+    expect(loaded?.offFormulary).toBe(true);
+    const again = repeatDrugAdmin(c, loaded!);
+    expect(again.offFormulary).toBe(true);
+    expect(await d.drugs.count()).toBe(0);
+
+    const old = { ...newNamedDrugAdmin(c, 'Пропофол'), offFormulary: undefined };
+    delete (old as { offFormulary?: boolean }).offFormulary;
+    await saveWithAudit(d.drugAdmins, 'DrugAdmin', old, { database: d, caseId: c.id });
+    const legacy = await d.drugAdmins.get(old.id);
+    expect(legacy?.offFormulary).toBeUndefined();
+    expect(legacy?.drugNameSnapshot).toBe('Пропофол');
+  });
+
+  it('торговый синоним в ручной записи сводится к утверждённому имени и без флага', () => {
+    const c = { ...newCase(), weightKg: '8' };
+    const row = newNamedDrugAdmin(c, 'Золетил');
+    expect(row.drugNameSnapshot).toBe('Тилетамин + золазепам (Золетил)');
+    expect(row.offFormulary).toBeUndefined();
+  });
+
+  it('препарат из db.drugs, которого нет в утверждённом списке, всё равно помечается', async () => {
+    const d = new ChartDB('off-form-cat-' + Math.random());
+    await seed(d);
+    const added = await addDrugToFormulary({ name: 'Цефтриаксон' }, d);
+    expect(added.ok).toBe(true);
+    const c = { ...newCase(), weightKg: '5' };
+    const row = newDrugAdmin(c, added.ok ? added.drug : added.drug!);
+    expect(row.offFormulary).toBe(true);
+    expect(row.drugNameSnapshot).toBe('Цефтриаксон');
   });
 });

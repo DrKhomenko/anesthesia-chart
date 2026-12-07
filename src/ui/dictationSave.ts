@@ -1,6 +1,7 @@
-import { addDrugToFormulary, db, newDrugAdmin, recalcAdmin, saveWithAudit, upsertVitalTick, type CaseRec, type Drug, type DrugPhase } from '../db/db';
+import { db, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, saveWithAudit, upsertVitalTick, type CaseRec, type Drug, type DrugPhase } from '../db/db';
 import type { DictItem } from '../core/dictation';
 import { casePatchFor, drugAdminNote, voiceValuesToTickPatch } from '../core/dictationApply';
+import { displayDrugName, isOffFormulary } from '../core/formulary';
 import { patchOpenCase } from './useCase';
 
 export interface DictationSave {
@@ -12,7 +13,8 @@ export interface DictationSave {
   vitals?: { values: Record<string, string>; mapManual: boolean };
 }
 
-/** Записывает выбранное: поля карты — через черновик открытой карты, препараты — строками введений, показатели — минутой. */
+/** Записывает выбранное: поля карты — через черновик открытой карты, препараты — строками введений, показатели — минутой.
+ *  Справочник db.drugs при этом не пополняется. */
 export async function saveDictation(p: DictationSave): Promise<void> {
   const { c, items, at, phase } = p;
   const { patch } = casePatchFor(c, items, at);
@@ -25,13 +27,12 @@ export async function saveDictation(p: DictationSave): Promise<void> {
   for (const it of items) {
     if (it.kind !== 'drug') continue;
     let drug: Drug | undefined = it.drugId ? await db.drugs.get(it.drugId) : undefined;
-    if (!drug || drug.deletedAt) {
-      // нового препарата заводим только с названием: ни концентрации, ни границ доз
-      const res = await addDrugToFormulary({ name: it.name });
-      drug = res.ok ? res.drug : res.drug;
-    }
-    if (!drug) continue;
-    const base = newDrugAdmin(c, drug, { phase, givenAt: at });
+    if (drug?.deletedAt) drug = undefined;
+    const name = displayDrugName(it.name);
+    const off = it.isNew || isOffFormulary(it.name);
+    const base = drug
+      ? { ...newDrugAdmin(c, drug, { phase, givenAt: at }), drugNameSnapshot: name, ...(off ? { offFormulary: true as const } : {}) }
+      : newNamedDrugAdmin(c, it.name, { phase, givenAt: at, offFormulary: off });
     const row = {
       ...base,
       doseValue: it.doseValue ?? '',

@@ -32,7 +32,7 @@ describe('янтарь у препаратов: одна строка, счёт�
   it('два препарата с несколькими причинами считаются как 2 поля, причины — одной строкой', () => {
     const formulary = [{ id: 'd1', name: 'Золетил', genericName: '' }];
     const ds = drugs(parseDictation('ввёл цефтриаксон, дал золетил', { drugs: formulary }).items);
-    expect(ds.map(d => d.name)).toEqual(['Цефтриаксон', 'Золетил']);
+    expect(ds.map(d => d.name)).toEqual(['Цефтриаксон', 'Тилетамин + золазепам (Золетил)']);
     expect(itemDoubtLine(ds[0])).toBe('нет в справочнике · доза не указана · путь не указан');
     expect(itemDoubtLine(ds[1])).toBe('доза не указана · путь не указан');
     expect(doubtfulDrugCount(ds)).toBe(2);

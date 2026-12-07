@@ -10,6 +10,7 @@ import { DEFAULT_LOCAL_ANESTHETICS, type BlockGuidance, type BlockSide, type Loc
 import { ventModesOf } from '../core/ventModes';
 import { blockNamesOf as regionalBlockNamesOf, localAnestheticsOf as regionalLocalAnestheticsOf } from '../core/regional';
 import { LEGACY_PRESET_REGIONS, PRESET_DEVICES, PRESET_UMEC12_ID, PRESET_WATO_ID, sameRegions, type DeviceType, type FieldRegion } from '../core/devices';
+import { displayDrugName, isOffFormulary } from '../core/formulary';
 import { findTickAtMinute, type ParsedValue } from '../core/vision';
 
 export type SyncState = 'savedLocal' | 'pending' | 'synced' | 'conflict';
@@ -165,6 +166,8 @@ export interface DrugAdmin extends Syncable {
   manualOverride: boolean; overrideReason: string | null;
   route: RouteRu; givenAt: string; givenBy: string; note: string;
   repeatOfId: string | null; nextDueAt: string | null;
+  /** Препарат не из утверждённого справочника. Старые записи без поля открываются как обычно. */
+  offFormulary?: boolean;
 }
 export interface VitalFields {
   hr?: number | null; pr?: number | null; spo2?: number | null; etco2?: number | null; fico2?: number | null;
@@ -427,13 +430,31 @@ export function recalcAdmin(row: DrugAdmin, weightKg: string): DrugAdmin {
 }
 
 export function newDrugAdmin(c: CaseRec, d: Drug, opts: { repeatOfId?: string | null; givenAt?: string; phase?: DrugPhase } = {}): DrugAdmin {
+  const name = displayDrugName(d.name);
   const row: DrugAdmin = {
-    ...meta(), caseId: c.id, drugId: d.id, drugNameSnapshot: d.name, genericNameSnapshot: d.genericName,
+    ...meta(), caseId: c.id, drugId: d.id, drugNameSnapshot: name, genericNameSnapshot: d.genericName,
     phase: opts.phase ?? 'premed', doseValue: '', doseUnit: d.doseUnit, weightKgUsed: c.weightKg,
     concentration: d.defaultConcentration, concentrationUnit: d.concentrationUnit,
     totalMg: null, volumeMl: null, manualOverride: false, overrideReason: null,
     route: d.defaultRoutes[0] ?? 'в/в', givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || '',
     note: '', repeatOfId: opts.repeatOfId ?? null, nextDueAt: null,
+    ...(isOffFormulary(d.name) ? { offFormulary: true } : {}),
+  };
+  return recalcAdmin(row, c.weightKg);
+}
+
+/** Введение по названию, без записи в db.drugs. Имя сводится к утверждённому, если это синоним. */
+export function newNamedDrugAdmin(c: CaseRec, rawName: string, opts: { givenAt?: string; phase?: DrugPhase; offFormulary?: boolean } = {}): DrugAdmin {
+  const name = displayDrugName(rawName);
+  const off = opts.offFormulary ?? isOffFormulary(name);
+  const row: DrugAdmin = {
+    ...meta(), caseId: c.id, drugId: '', drugNameSnapshot: name, genericNameSnapshot: '',
+    phase: opts.phase ?? 'premed', doseValue: '', doseUnit: 'mg/kg', weightKgUsed: c.weightKg,
+    concentration: null, concentrationUnit: 'mg/ml',
+    totalMg: null, volumeMl: null, manualOverride: false, overrideReason: null,
+    route: 'в/в', givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || '',
+    note: '', repeatOfId: null, nextDueAt: null,
+    ...(off ? { offFormulary: true } : {}),
   };
   return recalcAdmin(row, c.weightKg);
 }
@@ -449,6 +470,7 @@ export function repeatDrugAdmin(c: CaseRec, row: DrugAdmin, opts: { givenAt?: st
     totalMg: row.totalMg, volumeMl: row.volumeMl, manualOverride: row.manualOverride, overrideReason: row.overrideReason,
     route: row.route, givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || row.givenBy,
     note: '', repeatOfId: row.repeatOfId ?? row.id, nextDueAt: null,
+    ...(row.offFormulary ? { offFormulary: true } : {}),
   };
   return recalcAdmin(next, c.weightKg || row.weightKgUsed);
 }

@@ -1,12 +1,13 @@
 /** Подготовка данных для печатной карты: итоги по препаратам и ряды для графика. Без клинических порогов. */
-export interface AdminLike { drugNameSnapshot: string; totalMg: number | null; volumeMl: number | null; deletedAt?: string | null; givenAt: string }
+import { labeledDrugName } from './formulary';
+export interface AdminLike { drugNameSnapshot: string; totalMg: number | null; volumeMl: number | null; deletedAt?: string | null; givenAt: string; offFormulary?: boolean }
 export interface DrugTotal { name: string; count: number; totalMg: number | null; totalMl: number | null }
 
 export function drugTotals(rows: AdminLike[]): DrugTotal[] {
   const m = new Map<string, DrugTotal & { mgUnknown: boolean; mlUnknown: boolean }>();
   for (const r of rows) {
     if (r.deletedAt) continue;
-    const k = r.drugNameSnapshot || '—';
+    const k = labeledDrugName(r.drugNameSnapshot || '—', r.offFormulary);
     const cur = m.get(k) ?? { name: k, count: 0, totalMg: 0, totalMl: 0, mgUnknown: false, mlUnknown: false };
     cur.count++;
     if (r.totalMg == null) cur.mgUnknown = true; else cur.totalMg = (cur.totalMg ?? 0) + r.totalMg;

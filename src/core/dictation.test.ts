@@ -14,8 +14,8 @@ describe('диктовка: пример с Барсиком', () => {
     expect(patient(r.items, 'ageText')?.value).toBe('7 лет');
     expect(patient(r.items, 'operation')?.value).toBe('Удаление новообразования');
   });
-  it('препараты по порядку: цефтриаксон, золетил (залетил → Золетил)', () => {
-    expect(drugs(r.items).map(d => d.name)).toEqual(['Цефтриаксон', 'Золетил']);
+  it('препараты по порядку: цефтриаксон, золетил (залетил → Тилетамин + золазепам (Золетил))', () => {
+    expect(drugs(r.items).map(d => d.name)).toEqual(['Цефтриаксон', 'Тилетамин + золазепам (Золетил)']);
   });
   it('дозы нет — её нет в записи, стоит пометка', () => {
     for (const d of drugs(r.items)) {
@@ -36,7 +36,7 @@ describe('диктовка: пример с Барсиком', () => {
     const r2 = parseDictation('на столе лежит барсик семь лет поступил на удаление новообразования я ввел цефтриаксон дал залетил интубировал трубкой шесть ноль');
     expect(patient(r2.items, 'patientName')?.value).toBe('Барсик');
     expect(patient(r2.items, 'operation')?.value).toBe('Удаление новообразования');
-    expect(drugs(r2.items).map(d => d.name)).toEqual(['Цефтриаксон', 'Золетил']);
+    expect(drugs(r2.items).map(d => d.name)).toEqual(['Цефтриаксон', 'Тилетамин + золазепам (Золетил)']);
     expect(r2.items.find(x => x.kind === 'intubation')).toMatchObject({ ettMm: '6,0' });
     expect(r2.rest).toBe('');
   });
@@ -79,12 +79,12 @@ describe('диктовка: пациент', () => {
 describe('диктовка: препараты, доза и путь только если сказаны', () => {
   it('мг/кг и путь', () => {
     const [d] = drugs(parseDictation('залетил 5 миллиграмм на килограмм внутривенно').items);
-    expect(d).toMatchObject({ name: 'Золетил', doseValue: '5', doseUnit: 'mg/kg', route: 'в/в' });
+    expect(d).toMatchObject({ name: 'Тилетамин + золазепам (Золетил)', doseValue: '5', doseUnit: 'mg/kg', route: 'в/в' });
     expect(itemFlags(d)).not.toContain('доза не указана');
   });
   it('мкг/кг словами, «ноль пять» = 0,5, а не 5', () => {
     const [d] = drugs(parseDictation('дал дексдомитор ноль пять мкг на кг в мышцу').items);
-    expect(d).toMatchObject({ name: 'Дексдомитор', doseValue: '0,5', doseUnit: 'mcg/kg', route: 'в/м' });
+    expect(d).toMatchObject({ name: 'Дексмедетомидин', doseValue: '0,5', doseUnit: 'mcg/kg', route: 'в/м' });
   });
   it('объём в мл не превращается в мг/кг', () => {
     const [d] = drugs(parseDictation('залетил 0,5 мл подкожно').items);
@@ -109,16 +109,20 @@ describe('диктовка: препараты, доза и путь тольк�
   });
   it('два препарата подряд, у каждого своя доза', () => {
     const ds = drugs(parseDictation('ввёл залетил 5 мг на кг, потом цефтриаксон 20 мг на кг в/в').items);
-    expect(ds.map(d => [d.name, d.doseValue, d.route])).toEqual([['Золетил', '5', undefined], ['Цефтриаксон', '20', 'в/в']]);
+    expect(ds.map(d => [d.name, d.doseValue, d.route])).toEqual([['Тилетамин + золазепам (Золетил)', '5', undefined], ['Цефтриаксон', '20', 'в/в']]);
   });
   it('окончания: цефтриаксона, золетилом, залетила', () => {
     expect(drugs(parseDictation('ввёл цефтриаксона').items)[0].name).toBe('Цефтриаксон');
-    expect(drugs(parseDictation('дали золетилом').items)[0].name).toBe('Золетил');
-    expect(drugs(parseDictation('дала залетила').items)[0].name).toBe('Золетил');
+    expect(drugs(parseDictation('дали золетилом').items)[0].name).toBe('Тилетамин + золазепам (Золетил)');
+    expect(drugs(parseDictation('дала залетила').items)[0].name).toBe('Тилетамин + золазепам (Золетил)');
   });
-  it('синонимы: дексмедетомидин → Дексдомитор, маропитант → Церения', () => {
-    expect(drugs(parseDictation('дексмедетомидин').items)[0].name).toBe('Дексдомитор');
-    expect(drugs(parseDictation('маропитант').items)[0].name).toBe('Церения');
+  it('синонимы: торговые названия ведут к позициям формата «б»', () => {
+    expect(drugs(parseDictation('золетил').items)[0].name).toBe('Тилетамин + золазепам (Золетил)');
+    expect(drugs(parseDictation('дексдомитор').items)[0].name).toBe('Дексмедетомидин');
+    expect(drugs(parseDictation('дексмедетомидин').items)[0].name).toBe('Дексмедетомидин');
+    expect(drugs(parseDictation('антиседан').items)[0].name).toBe('Атипамезол');
+    expect(drugs(parseDictation('церения').items)[0].name).toBe('Маропитант');
+    expect(drugs(parseDictation('маропитант').items)[0].name).toBe('Маропитант');
   });
   it('отрицание, аллергия и планы не записываются', () => {
     for (const s of ['аллергия на цефтриаксон', 'не ввёл цефтриаксон', 'будем вводить залетил', 'нужно ввести атропин']) {
@@ -138,19 +142,22 @@ describe('диктовка: справочник препаратов прило
     { id: 'd1', name: 'Золетил 100', genericName: '' },
     { id: 'd2', name: 'Эфир-Х', genericName: 'ксилазин' },
   ];
-  it('препарат из справочника подхватывается по id, а не как новый', () => {
+  it('торговый синоним и позиция каталога сводятся к утверждённому названию, id каталога подхватывается, это не «новый»', () => {
     const [d] = drugs(parseDictation('дал залетил', { drugs: formulary }).items);
-    expect(d).toMatchObject({ name: 'Золетил 100', drugId: 'd1', isNew: false });
+    expect(d).toMatchObject({ name: 'Тилетамин + золазепам (Золетил)', drugId: 'd1', isNew: false });
     expect(itemFlags(d)).not.toContain('нет в справочнике');
   });
-  it('препарата нет в справочнике — помечен «новый», без доз и границ', () => {
+  it('препарата нет в утверждённом справочнике — помечен «новый», без доз и границ', () => {
     const [d] = drugs(parseDictation('ввёл цефтриаксон').items);
-    expect(d).toMatchObject({ drugId: null, isNew: true });
+    expect(d).toMatchObject({ name: 'Цефтриаксон', drugId: null, isNew: true });
     expect(itemFlags(d)).toContain('нет в справочнике');
   });
-  it('собственный препарат клиники находится по названию и по действующему веществу', () => {
-    expect(drugs(parseDictation('ввёл эфир-х', { drugs: formulary }).items)[0]).toMatchObject({ drugId: 'd2' });
-    expect(drugs(parseDictation('ввёл ксилазин', { drugs: formulary }).items)[0]).toMatchObject({ drugId: 'd2' });
+  it('собственный препарат клиники находится по названию и по действующему веществу, но остаётся вне утверждённого справочника', () => {
+    const byName = drugs(parseDictation('ввёл эфир-х', { drugs: formulary }).items)[0];
+    const byGen = drugs(parseDictation('ввёл ксилазин', { drugs: formulary }).items)[0];
+    expect(byName).toMatchObject({ drugId: 'd2', name: 'Эфир-Х', isNew: true });
+    expect(byGen).toMatchObject({ drugId: 'd2', isNew: true });
+    expect(itemFlags(byName)).toContain('нет в справочнике');
   });
   it('препарат со словом из показателей не путается с показателем', () => {
     const r = parseDictation('сево два', { drugs: [{ id: 'x', name: 'Сево', genericName: '' }] });

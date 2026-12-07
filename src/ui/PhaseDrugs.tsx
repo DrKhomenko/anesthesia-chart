@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, saveWithAudit, softDelete, newDrugAdmin, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type DrugPhase } from '../db/db';
+import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type DrugPhase } from '../db/db';
 import { fmt, parseNum } from '../core/logic';
 import { TimePicker, DosePicker, Field } from './pickers';
-import { AdminRow, CalcCard, AddDrugForm, CONC, DOSE, ROUTES, ROUTE_CHIP } from './PremedScreen';
+import { AdminRow, CalcCard, CONC, DOSE, ROUTES, ROUTE_CHIP } from './PremedScreen';
 import type { SaveState } from './App';
 import { requestTimerStart } from './timerStart';
 import { formatInterval, parseIntervalMin } from '../core/timers';
@@ -40,6 +40,12 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
     const iv = parseIntervalMin(d.repeatIntervalMin);
     setOffer(iv ? { admin: row, intervalMin: iv } : null);
   };
+  const addNamed = async (name: string) => {
+    const row = newNamedDrugAdmin(c, name, { phase });
+    await persist(row);
+    setSelId(row.id); setPick(false); setQ(''); setAdding(null);
+    setOffer(null);
+  };
   const nq = q.trim().toLowerCase();
   const filtered = drugs.filter(d => !nq || d.name.toLowerCase().includes(nq) || d.genericName.toLowerCase().includes(nq));
   const canAddName = q.trim() && !drugs.some(d => d.name.toLowerCase() === q.trim().toLowerCase());
@@ -60,7 +66,7 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
           <button type="button" className="btn sm sec" onClick={() => setOffer(null)}>Нет</button></div>}
         <div className="chipbar">
           {drugs.map(d => <button key={d.id} className="chip" onClick={() => void addDrug(d)}>{d.name}</button>)}
-          <button className="chip add" onClick={() => { setPick(true); setAdding(''); }}>+ Новый в справочник</button>
+          <button className="chip add" onClick={() => { setPick(true); setAdding(null); }}>+ Другой препарат</button>
         </div>
       </div>
     </section>
@@ -87,8 +93,7 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
           {filtered.map(d => <button key={d.id} onClick={() => void addDrug(d)}>{d.name} <span className="muted small">{d.genericName}{d.defaultConcentration != null ? ` · ${fmt(d.defaultConcentration, 3)} ${CONC[d.concentrationUnit]}` : ''}</span></button>)}
           {filtered.length === 0 && !canAddName && <div className="muted" style={{ padding: 16, textAlign: 'center' }}>Справочник пуст или ничего не найдено.</div>}
         </div>
-        {canAddName && <button className="btn pri" style={{ width: '100%', marginTop: 12 }} onClick={() => setAdding(q.trim())}>+ Добавить «{q.trim()}» в справочник</button>}
-        {adding != null && <AddDrugForm name={adding} onCancel={() => setAdding(null)} onSaved={d => void addDrug(d)} />}
+        {canAddName && <button className="btn pri" style={{ width: '100%', marginTop: 12 }} onClick={() => void addNamed(q.trim())}>+ Записать «{q.trim()}» в этот наркоз</button>}
       </div>
     </Overlay>}
   </>;

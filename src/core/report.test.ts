@@ -27,4 +27,11 @@ describe('report', () => {
     expect(niceRange([60, 140], 20, true)).toEqual([0, 140]);
     expect(niceRange([], 10)).toEqual([0, 10]);
   });
+  it('в итоге метка «вне справочника», старые строки без флага — как были', () => {
+    const rows = drugTotals([
+      { drugNameSnapshot: 'Цефтриаксон', totalMg: 1, volumeMl: 1, givenAt: '1', offFormulary: true },
+      { drugNameSnapshot: 'Пропофол', totalMg: 2, volumeMl: 2, givenAt: '2' },
+    ]);
+    expect(rows.map(x => x.name)).toEqual(['Пропофол', 'Цефтриаксон (вне справочника)']);
+  });
 });

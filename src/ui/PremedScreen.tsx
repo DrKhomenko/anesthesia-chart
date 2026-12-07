@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, saveWithAudit, softDelete, newDrugAdmin, addDrugToFormulary, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
+import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit } from '../core/logic';
 import { useCaseDraft } from './useCase';
 import { go, type SaveState } from './App';
@@ -8,6 +8,7 @@ import { requestTimerStart } from './timerStart';
 import { formatInterval, parseIntervalMin } from '../core/timers';
 import { TimePicker, DosePicker, Field } from './pickers';
 import { hasNoDoseFlag } from '../core/dictationApply';
+import { OFF_FORMULARY_LABEL } from '../core/formulary';
 import { Overlay } from './overlay';
 
 export const ROUTES: RouteRu[] = ['в/в', 'в/м', 'п/к', 'внутрь'];
@@ -54,6 +55,12 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
     setSelId(row.id); setPick(false); setQ(''); setAdding(null);
     const iv = parseIntervalMin(d.repeatIntervalMin);
     setOffer(iv ? { admin: row, intervalMin: iv } : null);
+  };
+  const addNamed = async (name: string) => {
+    const row = newNamedDrugAdmin(c, name);
+    await persist(row);
+    setSelId(row.id); setPick(false); setQ(''); setAdding(null);
+    setOffer(null);
   };
   const repeat = async (row: DrugAdmin) => {
     const src = drugs.find(d => d.id === row.drugId);
@@ -119,9 +126,9 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
           <button className="link" onClick={() => go('/settings')}>Открыть справочник</button></div>
         <div className="chipbar">
           {drugs.map(d => <button key={d.id} className="chip" onClick={() => void addDrug(d)}>{d.name}</button>)}
-          <button className="chip add" onClick={() => { setPick(true); setAdding(''); }}>+ Добавить препарат</button>
+          <button className="chip add" onClick={() => { setPick(true); setAdding(null); }}>+ Другой препарат</button>
         </div>
-        {drugs.length === 0 && <div className="note" style={{ marginTop: 10 }}>Справочник пуст. Добавьте препараты клиники — из этой строки или в «Настройках». Дозы приложение не подставляет.</div>}
+        {drugs.length === 0 && <div className="note" style={{ marginTop: 10 }}>Список клиники пуст. Можно записать препарат в этот наркоз по названию — в справочник он сам не попадёт. Справочник клиника заполняет в «Настройках». Дозы приложение не подставляет.</div>}
         {drugs.length > 0 && <div className="muted small" style={{ marginTop: 8 }}>Нажмите на препарат, чтобы добавить строку. Список редактирует клиника.</div>}
       </section>
     </div>
@@ -175,8 +182,7 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
         {filtered.map(d => <button key={d.id} onClick={() => void addDrug(d)}>{d.name} <span className="muted small">{d.genericName}{d.defaultConcentration != null ? ` · ${fmt(d.defaultConcentration, 3)} ${CONC[d.concentrationUnit]}` : ''}</span></button>)}
         {filtered.length === 0 && !canAddName && <div className="muted" style={{ padding: 16, textAlign: 'center' }}>Справочник пуст или ничего не найдено.</div>}
       </div>
-      {canAddName && <button className="btn pri" style={{ width: '100%', marginTop: 12 }} onClick={() => setAdding(q.trim())}>+ Добавить «{q.trim()}» в справочник</button>}
-      {adding != null && <AddDrugForm name={adding} onCancel={() => setAdding(null)} onSaved={d => void addDrug(d)} />}
+      {canAddName && <button className="btn pri" style={{ width: '100%', marginTop: 12 }} onClick={() => void addNamed(q.trim())}>+ Записать «{q.trim()}» в этот наркоз</button>}
     </div>
   </Overlay>}
   </>;
@@ -186,7 +192,7 @@ export function AdminRow({ a, on, onSelect, onTimer }: { a: DrugAdmin; on: boole
   const unitDose = a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг';
   return <div className={`prow-wrap ${on ? 'on' : ''}`}>
     <button type="button" className={`prow ${on ? 'on' : ''}`} onClick={onSelect}>
-    <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
+    <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{a.offFormulary ? <span className="tag o" style={{ marginLeft: 6 }}>{OFF_FORMULARY_LABEL}</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
       <div className="pg">{a.genericNameSnapshot || unitDose}</div></div>
     <div className="pv" data-u="мг/кг">{a.doseValue || '—'}</div>
     <div className="pv" data-u="всего, мг">{a.totalMg != null ? fmt(a.totalMg, 3) : '—'}</div>
