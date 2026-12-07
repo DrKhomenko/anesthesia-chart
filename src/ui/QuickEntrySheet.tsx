@@ -13,7 +13,8 @@ import { TimePicker } from './pickers';
 import { parseVoiceInput, VOICE_HINT, VOICE_PLACEHOLDER } from '../core/voiceParse';
 import { parseDictation, type DictDrugRef, type DictItem } from '../core/dictation';
 import { defaultPhase } from '../core/dictationApply';
-import { DictationReview } from './DictationReview';
+import { DictationReview, mergeDictItem, type DrugDraft } from './DictationReview';
+import { checkFieldsLabel, confirmFieldsLabel, doubtfulDrugCount } from '../core/voiceReview';
 import { Overlay } from './overlay';
 
 export interface QuickEntryState {
@@ -66,6 +67,8 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const [dictAt, setDictAt] = useState(() => new Date().toISOString());
   const [dictRest, setDictRest] = useState('');
   const [dictSaving, setDictSaving] = useState(false);
+  const [dictDrafts, setDictDrafts] = useState<Record<number, DrugDraft>>({});
+  const [dictAccepted, setDictAccepted] = useState<Set<number>>(() => new Set());
   const dictStarted = useRef<string | null>(null);
   const needGas = !gas;
   const field = needGas ? null : (fields[idx] ?? fields[0]);
@@ -153,10 +156,10 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     const t = text.trim();
     if (!force && t === lastParsedVoice.current) return;
     lastParsedVoice.current = t;
-    if (t === '') { setVoiceParsed(null); setDictItems([]); setDictRest(''); return; }
+    if (t === '') { setVoiceParsed(null); setDictItems([]); setDictRest(''); setDictDrafts({}); setDictAccepted(new Set()); return; }
     const dict = dictation ? parseDictation(t, { drugs: dictation.drugs }) : null;
     if (dict) {
-      setDictItems(dict.items); setDictRemoved(new Set()); setDictRest(dict.rest);
+      setDictItems(dict.items); setDictRemoved(new Set()); setDictDrafts({}); setDictAccepted(new Set()); setDictRest(dict.rest);
       if (!dictPhaseTouched) setDictPhase(defaultPhase(dictation!.c.stage, dict.items));
     }
     const result = parseVoiceInput(dict ? dict.rest : t, { allowedKeys: allowedVoiceKeys, ventModes: modeOptions });
@@ -192,13 +195,15 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     return () => window.clearTimeout(id);
   }, [voiceText]); // пауза после ввода; ключи и режимы берутся из текущего замыкания
 
-  const dictKeep = dictItems.filter((_, k) => !dictRemoved.has(k));
+  const dictMerged = dictItems.map((it, k) => mergeDictItem(it, dictDrafts[k]));
+  const dictKeep = dictMerged.filter((_, k) => !dictRemoved.has(k));
+  const dictDoubt = doubtfulDrugCount(dictMerged, dictRemoved, dictAccepted);
   const saveDict = async () => {
-    if (!dictation || dictSaving || dictKeep.length === 0) return;
+    if (!dictation || dictSaving || dictKeep.length === 0 || dictDoubt > 0) return;
     setDictSaving(true);
     try { await dictation.save(dictKeep, dictPhase, dictAt); } finally { setDictSaving(false); }
     // события записаны; в строке остаётся только то, что относится к показателям
-    setDictItems([]); setDictRemoved(new Set()); dictStarted.current = null; setDictPhaseTouched(false);
+    setDictItems([]); setDictRemoved(new Set()); setDictDrafts({}); setDictAccepted(new Set()); dictStarted.current = null; setDictPhaseTouched(false);
     lastParsedVoice.current = dictRest.trim();
     setVoiceText(dictRest);
   };
@@ -227,10 +232,16 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
         {dictation && dictItems.length > 0 && (
           <div className="qe-voice-review">
             <DictationReview c={dictation.c} items={dictItems} removed={dictRemoved} phase={dictPhase} at={dictAt}
+              drafts={dictDrafts} accepted={dictAccepted}
+              onPatch={(idx, patch) => { setDictDrafts(prev => ({ ...prev, [idx]: patch })); setDictAccepted(s => { const n = new Set(s); n.delete(idx); return n; }); }}
+              onAccept={k => setDictAccepted(s => new Set(s).add(k))}
               onPhase={p => { setDictPhase(p); setDictPhaseTouched(true); }}
-              onToggle={k => setDictRemoved(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; })} />
-            <button type="button" className="btn pri dc-save" disabled={dictSaving || dictKeep.length === 0} onClick={() => void saveDict()}>
-              Записать в карту ({dictKeep.length})</button>
+              onToggle={k => { setDictRemoved(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; }); setDictAccepted(s => { const n = new Set(s); n.delete(k); return n; }); }} />
+            <div className="dc-actions" style={{ marginTop: 8 }}>
+              <button type="button" className="btn pri dc-save" disabled={dictSaving || dictKeep.length === 0 || dictDoubt > 0} onClick={() => void saveDict()}>
+                {confirmFieldsLabel(dictKeep.length)}</button>
+              {dictDoubt > 0 && <span className="vcheck">{checkFieldsLabel(dictDoubt)}</span>}
+            </div>
           </div>
         )}
         {voiceParsed && (Object.keys(voiceParsed.values).length > 0 || voiceParsed.unknown.length > 0) && (

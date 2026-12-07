@@ -633,12 +633,12 @@ export function itemTitle(it: DictItem): string {
   }
 }
 
-/** Что показать оранжевым меткой: доза не прозвучала, нового препарата не было в справочнике. */
+/** Причины янтаря у препарата: доза, путь, отсутствие в справочнике карты. Сбор в одну строку — itemDoubtLine. */
 export function itemFlags(it: DictItem): string[] {
   if (it.kind !== 'drug') return [];
   const f: string[] = [];
   if (!it.doseValue) f.push(it.volumeMl || it.spokenOther ? `${NOT_SPOKEN_DOSE} в мг/кг` : NOT_SPOKEN_DOSE);
   if (!it.route) f.push('путь не указан');
-  if (it.isNew) f.push('новый в справочнике, без доз');
+  if (it.isNew) f.push('нет в справочнике');
   return f;
 }

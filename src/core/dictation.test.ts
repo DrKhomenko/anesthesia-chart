@@ -141,12 +141,12 @@ describe('диктовка: справочник препаратов прило
   it('препарат из справочника подхватывается по id, а не как новый', () => {
     const [d] = drugs(parseDictation('дал залетил', { drugs: formulary }).items);
     expect(d).toMatchObject({ name: 'Золетил 100', drugId: 'd1', isNew: false });
-    expect(itemFlags(d)).not.toContain('новый в справочнике, без доз');
+    expect(itemFlags(d)).not.toContain('нет в справочнике');
   });
   it('препарата нет в справочнике — помечен «новый», без доз и границ', () => {
     const [d] = drugs(parseDictation('ввёл цефтриаксон').items);
     expect(d).toMatchObject({ drugId: null, isNew: true });
-    expect(itemFlags(d)).toContain('новый в справочнике, без доз');
+    expect(itemFlags(d)).toContain('нет в справочнике');
   });
   it('собственный препарат клиники находится по названию и по действующему веществу', () => {
     expect(drugs(parseDictation('ввёл эфир-х', { drugs: formulary }).items)[0]).toMatchObject({ drugId: 'd2' });
