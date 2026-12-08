@@ -17,17 +17,19 @@ import { installReminderAudioUnlock } from './reminderAudio';
 import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
 import { BrandMark } from './brand';
+import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
 
 export const STAGES: { key: Stage; ru: string }[] = [
   { key: 'header', ru: 'Шапка' }, { key: 'premed', ru: 'Премедикация' }, { key: 'induction', ru: 'Индукция' },
   { key: 'maintenance', ru: 'Поддержание' }, { key: 'recovery', ru: 'Пробуждение' }];
 const SEX_RU: Record<string, string> = { female: 'самка', male: 'самец', femaleSpayed: 'самка стер.', maleNeutered: 'самец кастр.' };
 export type SaveState = 'saving' | 'saved';
-type Route = { v: 'list' } | { v: 'settings' } | { v: 'case'; id: string; stage: Stage } | { v: 'print'; id: string };
+type Route = { v: 'list' } | { v: 'icu' } | { v: 'settings' } | { v: 'case'; id: string; stage: Stage } | { v: 'print'; id: string };
 
 function parseHash(): Route {
-  const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
+  const [a, b, c] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
   if (a === 'settings') return { v: 'settings' };
+  if (a === 'icu') return { v: 'icu' };
   if (a === 'case' && b && c === 'print') return { v: 'print', id: b };
   if (a === 'case' && b) return { v: 'case', id: b, stage: (c as Stage) || 'header' };
   return { v: 'list' };
@@ -57,10 +59,11 @@ export function App() {
   const sync = useSyncLoop(online);
   useEffect(() => { const f = () => setRoute(parseHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => installReminderAudioUnlock(), []);
-  const cur = useLiveQuery(() => (route.v === 'case' ? db.cases.get(route.id) : undefined), [route.v === 'case' ? route.id : '']);
+  const cur = useLiveQuery(async () => (route.v === 'case' ? ((await db.cases.get(route.id)) ?? null) : undefined), [route.v === 'case' ? route.id : '']);
+  const missing = route.v === 'case' && cur === null;
   const stageIdx = cur ? STAGES.findIndex(s => s.key === cur.stage) : -1;
 
-  const title = route.v === 'case' ? (cur ? `${cur.patientName || 'Без клички'} · ${SPECIES_RU[cur.species].toLowerCase()}` : '…') : route.v === 'settings' ? 'Настройки клиники' : 'Анестезиологические карты';
+  const title = route.v === 'case' ? (cur ? `${cur.patientName || 'Без клички'} · ${SPECIES_RU[cur.species].toLowerCase()}` : '…') : route.v === 'settings' ? 'Настройки клиники' : route.v === 'icu' ? 'Новая карта из листа ОРИТ' : 'Анестезиологические карты';
   const tl = route.v === 'case' && cur ? computeTimeline(cur, now) : null;
   const tlText = tl ? timelineSummary(tl) : '';
   const sub = route.v === 'case' && cur ? subtitle(cur) : 'Крымский ветеринарный госпиталь';
@@ -81,11 +84,14 @@ export function App() {
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
     </div>
+    {route.v === 'case' && cur && <IcuLinkBadge c={cur} />}
     {route.v === 'case' && cur && <TimerBar c={cur} onSaved={setSave} />}
     {route.v === 'case' && cur && dictating && <DictationSheet c={cur} onClose={() => setDictating(false)} onSaved={setSave} />}
     {route.v === 'list' && <CaseList />}
+    {route.v === 'icu' && <IcuImportScreen />}
     {route.v === 'settings' && <SettingsScreen onSaved={setSave} />}
-    {route.v === 'case' && (route.stage === 'header'
+    {route.v === 'case' && missing && <div className="main"><section className="card"><div className="h">Карты нет на этом устройстве</div><p className="muted">Она создана на другом устройстве или в другом окне (иконка и Safari хранят данные отдельно). Если здесь включена синхронизация, карта появится сама в течение минуты — эта страница обновится.</p><div className="bar" style={{ position: 'static', padding: 0 }}><button className="btn sec" onClick={() => go('/')}>К списку карт</button></div></section></div>}
+    {route.v === 'case' && !missing && (route.stage === 'header'
       ? <HeaderScreen key={route.id} id={route.id} onSaved={setSave} />
       : route.stage === 'premed'
         ? <PremedScreen key={route.id} id={route.id} onSaved={setSave} />
@@ -101,9 +107,10 @@ function CaseList() {
   const cases = useLiveQuery(() => db.cases.orderBy('updatedAt').reverse().filter(c => !c.deletedAt).toArray(), []);
   const create = async () => { const c = newCase(); await saveWithAudit(db.cases, 'Case', c, { caseId: c.id }); go(`/case/${c.id}/header`); };
   return <><div className="main">
+    <IcuInbox />
     {cases && cases.length === 0 && <div className="ph"><b>Карт пока нет</b><span className="muted">Нажмите «Новая карта», чтобы начать наркоз. Всё хранится на этом iPad.</span></div>}
     <div className="list">{cases?.map(c => <button key={c.id} className="card casecard" onClick={() => go(`/case/${c.id}/${c.stage === 'closed' ? 'recovery' : c.stage}`)}>
-      <span className="muted small">№ {c.number} · {new Date(c.date).toLocaleDateString('ru-RU')}</span>
+      <span className="muted small">№ {c.number} · {new Date(c.date).toLocaleDateString('ru-RU')}{c.icuLink ? ' · из ОРИТ' : ''}</span>
       <b>{c.patientName || 'Без клички'} · {SPECIES_RU[c.species].toLowerCase()}</b>
       <span className="muted">{subtitle(c)}</span>
       <span className="small" style={{ color: '#c7c7cc' }}>{c.operation || 'Операция не указана'} · этап: {STAGES.find(s => s.key === c.stage)?.ru ?? 'закрыта'}</span>

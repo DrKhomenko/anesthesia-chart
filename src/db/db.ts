@@ -45,6 +45,8 @@ export interface CaseRec extends Syncable {
   induction?: InductionData; recovery?: RecoveryData;
   /** Газ на поддержании, если сменили переключателем. Иначе берётся из индукции / настроек. */
   maintenanceGas?: GasId | '' | null;
+  /** Связь с листом ОРИТ (если карта начата из ОРИТ). Только id и код листа — данных владельца нет. */
+  icuLink?: import('../core/icuLink').IcuLink;
 }
 export type YesNo = '' | 'yes' | 'no';
 export interface InductionData {

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { db, saveWithAudit, type CaseRec } from '../db/db';
+import { runSync } from '../sync/run';
+import { hasTimes } from '../core/icuLink';
 
 /** Текущий сброс черновика открытой карты — чтобы уйти к списку, не потеряв правку за последние 400 мс. */
 let flusher: (() => Promise<void>) | null = null;
@@ -32,6 +34,8 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
     const saved = await saveWithAudit(db.cases, 'Case', latest.current, { caseId: latest.current.id });
     latest.current = { ...latest.current, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
     onSavedRef.current('saved');
+    // Связанная с ОРИТ карта: отмеченное время анестезии уходит в лист ОРИТ сразу, не дожидаясь минутного цикла.
+    if (saved.icuLink && hasTimes(saved)) void runSync();
   };
   const flushRef = useRef(flush);
   flushRef.current = flush;

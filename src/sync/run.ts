@@ -2,6 +2,8 @@ import { getLocalSettings, updateLocalSettings, type LocalSettings } from '../db
 import type { Session } from './client';
 import { transport } from './transport';
 import { queueAllForSend, syncOnce, type SyncResult } from './engine';
+import { fetchIcuPlans, flushIcuLinks, pendingIcu, realOps } from './icuBridge';
+import type { IcuPlan } from '../core/icuLink';
 import { DEFAULT_ICU_URL, SyncStepError, UserInputError, explainSyncError, needsRelogin, normalizeUrl, ruRecords, serverKeyOf, validServerUrl } from './core';
 
 let session: Session | null = null;
@@ -65,6 +67,33 @@ export async function syncSignOut(): Promise<void> {
   emit();
 }
 
+async function ensureSession(st: LocalSettings): Promise<void> {
+  if (!session || session.expiresAt - Date.now() < 60_000) {
+    try { session = await transport.refresh(st.syncUrl!, st.syncRefreshToken!); }
+    catch (e) { throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e); }
+    await updateLocalSettings({ syncRefreshToken: session.refreshToken });
+  }
+}
+
+/** Связь с листом ОРИТ: отправить в ОРИТ отмеченное время анестезии. Сбой не ломает синхронизацию карты — причина видна на экране карты, данные ждут. */
+let icuErr: string | null = null;
+export const icuBridgeError = () => icuErr;
+async function flushToIcu(url: string): Promise<void> {
+  try {
+    if ((await pendingIcu()).length === 0) { icuErr = null; return; }
+    await flushIcuLinks(realOps(url, session!.accessToken));
+    icuErr = null;
+  } catch (e) { icuErr = explainSyncError(e, { online: navigator.onLine, provider: 'icu' }).message; }
+  emit();
+}
+/** Запросы «Анестезия» из ОРИТ (последние 36 ч). null — синхронизация не настроена или нет сети. */
+export async function loadIcuPlans(): Promise<IcuPlan[] | null> {
+  const st = await migrateSyncSettings();
+  if (syncSkipReason(st, navigator.onLine)) return null;
+  await ensureSession(st);
+  return fetchIcuPlans(realOps(st.syncUrl!, session!.accessToken));
+}
+
 export interface RunSyncOpts { manual?: boolean }
 
 function partialNote(r: SyncResult): string | null {
@@ -86,12 +115,9 @@ export function runSync(opts: RunSyncOpts = {}): Promise<SyncResult | null> {
     }
     await updateLocalSettings({ syncLastAttemptAt: new Date().toISOString() });
     try {
-      if (!session || session.expiresAt - Date.now() < 60_000) {
-        try { session = await transport.refresh(st.syncUrl!, st.syncRefreshToken!); }
-        catch (e) { throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e); }
-        await updateLocalSettings({ syncRefreshToken: session.refreshToken });
-      }
-      const r = await syncOnce(transport.client(st.syncUrl!, session.accessToken), st.syncLastPulledAt);
+      await ensureSession(st);
+      const r = await syncOnce(transport.client(st.syncUrl!, session!.accessToken), st.syncLastPulledAt);
+      await flushToIcu(st.syncUrl!);
       const part = partialNote(r);
       await updateLocalSettings({
         syncLastPulledAt: JSON.stringify(r.cursor), syncLastOkAt: new Date().toISOString(),

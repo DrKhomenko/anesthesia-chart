@@ -57,3 +57,20 @@ export function icuClient(url: string, accessToken: string): SyncClient {
     },
   };
 }
+
+// ---------- Сервер клиники: пространство ОРИТ (/sync/*). Наркозная карта пишет туда только события связи kind:'anesthesia' и читает запросы из ОРИТ ----------
+export interface IcuServerRow { tbl: string; id: string; data: Record<string, unknown>; updated_at: string; device_id: string }
+export async function icuPushIcuRows(url: string, accessToken: string, rows: IcuServerRow[]): Promise<void> {
+  if (!rows.length) return;
+  const base = normalizeUrl(url);
+  await send(`${base}/sync/push`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) }, 'push');
+}
+/** Строки ОРИТ, изменившиеся на сервере после since (только чтение). */
+export async function icuPullIcuRows(url: string, accessToken: string, since: string, afterId: string | null, limit: number): Promise<IcuServerRow[]> {
+  const base = normalizeUrl(url);
+  const q = new URLSearchParams({ since, limit: String(limit) });
+  if (afterId) q.set('after_id', afterId);
+  const res = await send(`${base}/sync/pull?${q}`, { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' } }, 'pull');
+  if (!Array.isArray(res?.rows)) throw unexpected('pull', res);
+  return res.rows as IcuServerRow[];
+}
