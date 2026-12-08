@@ -119,3 +119,12 @@ export function cancelledLinks(rows: { tbl?: string; data?: unknown }[]): Set<st
 }
 export const planToImport = (p: IcuPlan): IcuImport => ({ linkId: p.linkId, patientId: p.patientId, dayId: p.dayId, dayDate: p.dayDate, code: p.code || undefined, name: p.name, speciesRaw: p.speciesRaw, species: speciesFromRu(p.speciesRaw), weightKg: p.weightKg, age: p.age, allergies: p.allergies });
 export const PLAN_WINDOW_MS = 36 * 3600 * 1000;
+
+/** Подпись для PDF наркозной карты: код листа ОРИТ, только если карта связана с ОРИТ (иначе пусто). Кода нет — только дата листа. */
+export function icuSheetPdfLabel(link?: IcuLink | null): string {
+  if (!link) return '';
+  const d = DAY.test(link.dayDate ?? '') ? link.dayDate.split('-').reverse().join('.') : '';
+  const code = (link.code ?? '').trim();
+  if (code) return `Лист ОРИТ: код ${code}${d ? ` от ${d}` : ''}`;
+  return d ? `Лист ОРИТ от ${d}` : 'Лист ОРИТ';
+}

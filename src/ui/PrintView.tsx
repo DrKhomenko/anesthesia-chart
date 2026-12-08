@@ -9,6 +9,7 @@ import { formatTickGas, gasColumnLabel, resolveCaseGas } from '../core/gas';
 import { formatVolumeMl, infusionChangesText, infusionVolumeMl, liveInfusions, startedAtOf } from '../core/infusions';
 import { formatAnestheticLine, guidanceLabel, liveBlocks, sideLabel } from '../core/regional';
 import { BrandPrintLogo } from './brand';
+import { icuSheetPdfLabel } from '../core/icuLink';
 
 
 const PHASE_RU: Record<string, string> = { premed: 'Премедикация', induction: 'Индукция', maintenance: 'Поддержание', recovery: 'Пробуждение', cpr: 'СЛР' };
@@ -50,12 +51,13 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
   const qual = r.quality ? `${r.quality}${scale[r.quality - 1] ? ` — ${scale[r.quality - 1]}` : ''}` : '—';
   const transfer = r.transferTo === 'ward' ? 'стационар' : r.transferTo === 'icu' ? 'ОРИТ' : r.transferTo === 'home' ? 'домой' : '—';
   const comps = [...(r.complications ?? []), ...(r.otherComplication?.trim() ? [r.otherComplication.trim()] : [])];
+  const icuLabel = icuSheetPdfLabel(c.icuLink);
   return <div className="pdoc-page">
     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
       <div className="pdoc-brand"><BrandPrintLogo /><div><h1>Анестезиологическая карта № {c.number}</h1><div className="psub">{clinicName}</div></div></div>
       <div className="psub" style={{ textAlign: 'right' }}>{new Date(c.date).toLocaleDateString('ru-RU')}</div>
     </div>
-    <h2>Пациент</h2>
+    <h2 className="ph2-row"><span>Пациент</span>{icuLabel && <span className="picu">{icuLabel}</span>}</h2>
     <div className="kv">
       <div><span>Кличка: </span>{v(c.patientName)}</div>
       <div><span>Вид / порода: </span>{SPECIES_RU[c.species]}{c.breed ? `, ${c.breed}` : ''}</div>
