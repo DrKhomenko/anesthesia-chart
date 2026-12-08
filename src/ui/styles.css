@@ -543,3 +543,4 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 .dc-sheet .shtitle{align-items:center;flex-wrap:nowrap}
 .dc-close{color:var(--blue);font-size:17px;font-weight:600;min-height:44px;padding:0 4px;background:none;border:0}
 .vsrc{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.dc-sheet .vh{flex-wrap:wrap}
