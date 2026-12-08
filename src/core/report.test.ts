@@ -32,6 +32,7 @@ describe('report', () => {
       { drugNameSnapshot: 'Цефтриаксон', totalMg: 1, volumeMl: 1, givenAt: '1', offFormulary: true },
       { drugNameSnapshot: 'Пропофол', totalMg: 2, volumeMl: 2, givenAt: '2' },
     ]);
-    expect(rows.map(x => x.name)).toEqual(['Пропофол', 'Цефтриаксон (вне справочника)']);
+    expect(rows.map(x => x.name)).toEqual(['Пропофол', 'Цефтриаксон']);
+    expect(rows.map(x => x.offFormulary === true)).toEqual([false, true]);
   });
 });

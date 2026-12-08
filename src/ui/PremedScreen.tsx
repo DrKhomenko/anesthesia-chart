@@ -192,7 +192,7 @@ export function AdminRow({ a, on, onSelect, onTimer }: { a: DrugAdmin; on: boole
   const unitDose = a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг';
   return <div className={`prow-wrap ${on ? 'on' : ''}`}>
     <button type="button" className={`prow ${on ? 'on' : ''}`} onClick={onSelect}>
-    <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{a.offFormulary ? <span className="tag o" style={{ marginLeft: 6 }}>{OFF_FORMULARY_LABEL}</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
+    <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{a.offFormulary ? <span className="tag neutral" style={{ marginLeft: 6 }}>{OFF_FORMULARY_LABEL}</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
       <div className="pg">{a.genericNameSnapshot || unitDose}</div></div>
     <div className="pv" data-u="мг/кг">{a.doseValue || '—'}</div>
     <div className="pv" data-u="всего, мг">{a.totalMg != null ? fmt(a.totalMg, 3) : '—'}</div>

@@ -149,7 +149,10 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
       {step === 'review' && parsed && <>
         <div className="vinfo">В карту ничего не записано, пока не нажмёте „Подтвердить“.</div>
         <VoicePhrase phrase={parsed.phrase} marks={marks} />
-        <div className="muted small vwhen">Запись пойдёт в этап {stage}, сейчас {formatClock(now)}</div>
+        <div className="vstage">
+          <div className="muted small vwhen">Запись пойдёт в этап {stage}, сейчас {formatClock(now)}</div>
+          {hasDrugItems(merged, removed) && <PhaseBar phase={phase} onPhase={p => { setPhase(p); setPhaseTouched(true); }} />}
+        </div>
         <div className="sheet-body dc-body">
           {!nothing && <DictationReview c={c} items={parsed.items} removed={removed} phase={phase} at={at}
             drafts={drafts} onPatch={onPatch} accepted={accepted} onAccept={k => setAccepted(s => new Set(s).add(k))}
@@ -158,7 +161,6 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
           {parsed.unknown.length > 0 && <div className="qe-voice-unk">не понял: {parsed.unknown.join('; ')}</div>}
           {nothing && parsed.unknown.length === 0 && <div className="muted small">Ничего не распознано.</div>}
         </div>
-        {hasDrugItems(merged, removed) && <PhaseBar phase={phase} onPhase={p => { setPhase(p); setPhaseTouched(true); }} />}
         <div className="sheet-actions dc-actions">
           <button type="button" className="btn pri" disabled={!canConfirm} onClick={() => void save()}>{confirmFieldsLabel(toSave)}</button>
           {doubtful > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful)}</button>}

@@ -534,3 +534,9 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 .dc-sheet .dc-phase{margin-top:4px}
 .dc-sheet .sheet-actions{margin-top:10px}
 .to-cards[aria-label="Надиктовать"]{white-space:nowrap}
+
+/* Метка «вне справочника» после записи: нейтральная, серый контур, без янтаря/оранжевого. */
+.tag.neutral{background:transparent;color:#a1a1a6;border:1px solid #636366}
+.offtag{display:inline-block;font-size:8pt;font-weight:500;line-height:1.2;padding:0 4px;border:0.6pt solid #777;border-radius:3px;color:#444;white-space:nowrap;vertical-align:1px}
+.vstage{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px}
+.vstage .dc-phase{margin:0}

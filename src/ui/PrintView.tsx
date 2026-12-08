@@ -2,8 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick } from '../db/db';
 import { SPECIES_RU, fmt, fmtTime } from '../core/logic';
 import { computeTimeline, fmtDuration } from '../core/timeline';
+import { OffTag } from './formBits';
 import { buildSeries, drugTotals, niceRange, type Series } from '../core/report';
-import { labeledDrugName } from '../core/formulary';
 import { go, goToCaseList } from './App';
 import { formatTickGas, gasColumnLabel, resolveCaseGas } from '../core/gas';
 import { formatVolumeMl, infusionChangesText, infusionVolumeMl, liveInfusions, startedAtOf } from '../core/infusions';
@@ -87,7 +87,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     <h2>Препараты</h2>
     {admins.length === 0 ? <div className="psub">Нет записей</div> :
       <table><thead><tr><th>Этап</th><th>Время</th><th>Препарат</th><th>Доза</th><th>мг</th><th>Конц.</th><th>мл</th><th>Путь</th><th>Ввёл</th></tr></thead><tbody>
-        {admins.map(a => <tr key={a.id}><td>{PHASE_RU[a.phase] ?? a.phase}</td><td>{tm(a.givenAt)}</td><td>{labeledDrugName(a.drugNameSnapshot, a.offFormulary)}</td>
+        {admins.map(a => <tr key={a.id}><td>{PHASE_RU[a.phase] ?? a.phase}</td><td>{tm(a.givenAt)}</td><td>{a.drugNameSnapshot}{a.offFormulary ? <> <OffTag /></> : null}</td>
           <td className="n">{a.doseValue ? `${a.doseValue} ${a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}` : '—'}</td><td className="n">{n(a.totalMg, 3)}</td>
           <td className="n">{a.concentration != null ? `${fmt(a.concentration, 3)} ${a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'}` : '—'}</td>
           <td className="n">{n(a.volumeMl, 2)}</td><td>{a.route}</td><td>{v(a.givenBy)}</td></tr>)}
@@ -161,7 +161,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       <h2>Итого по препаратам</h2>
       {totals.length === 0 ? <div className="psub">—</div> :
         <table><thead><tr><th>Препарат</th><th>Введений</th><th>Всего, мг</th><th>Всего, мл</th></tr></thead><tbody>
-          {totals.map(t => <tr key={t.name}><td>{t.name}</td><td className="n">{t.count}</td><td className="n">{n(t.totalMg, 3)}</td><td className="n">{n(t.totalMl, 2)}</td></tr>)}
+          {totals.map(t => <tr key={t.name}><td>{t.name}{t.offFormulary ? <> <OffTag /></> : null}</td><td className="n">{t.count}</td><td className="n">{n(t.totalMg, 3)}</td><td className="n">{n(t.totalMl, 2)}</td></tr>)}
         </tbody></table>}
       <div className="sign">
         <span>Анестезиолог: <b>{r.signedBy || c.anesthesiologist || '________________'}</b>{r.signedAt ? ` · подписано ${new Date(r.signedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>

@@ -1,14 +1,14 @@
 /** Подготовка данных для печатной карты: итоги по препаратам и ряды для графика. Без клинических порогов. */
 import { labeledDrugName } from './formulary';
 export interface AdminLike { drugNameSnapshot: string; totalMg: number | null; volumeMl: number | null; deletedAt?: string | null; givenAt: string; offFormulary?: boolean }
-export interface DrugTotal { name: string; count: number; totalMg: number | null; totalMl: number | null }
+export interface DrugTotal { name: string; count: number; totalMg: number | null; totalMl: number | null; offFormulary?: boolean }
 
 export function drugTotals(rows: AdminLike[]): DrugTotal[] {
   const m = new Map<string, DrugTotal & { mgUnknown: boolean; mlUnknown: boolean }>();
   for (const r of rows) {
     if (r.deletedAt) continue;
     const k = labeledDrugName(r.drugNameSnapshot || '—', r.offFormulary);
-    const cur = m.get(k) ?? { name: k, count: 0, totalMg: 0, totalMl: 0, mgUnknown: false, mlUnknown: false };
+    const cur = m.get(k) ?? { name: (r.drugNameSnapshot || '—').trim(), ...(r.offFormulary ? { offFormulary: true } : {}), count: 0, totalMg: 0, totalMl: 0, mgUnknown: false, mlUnknown: false };
     cur.count++;
     if (r.totalMg == null) cur.mgUnknown = true; else cur.totalMg = (cur.totalMg ?? 0) + r.totalMg;
     if (r.volumeMl == null) cur.mlUnknown = true; else cur.totalMl = (cur.totalMl ?? 0) + r.volumeMl;
