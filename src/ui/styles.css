@@ -540,3 +540,6 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 .offtag{display:inline-block;font-size:8pt;font-weight:500;line-height:1.2;padding:0 4px;border:0.6pt solid #777;border-radius:3px;color:#444;white-space:nowrap;vertical-align:1px}
 .vstage{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px}
 .vstage .dc-phase{margin:0}
+.dc-sheet .shtitle{align-items:center;flex-wrap:nowrap}
+.dc-close{color:var(--blue);font-size:17px;font-weight:600;min-height:44px;padding:0 4px;background:none;border:0}
+.vsrc{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}

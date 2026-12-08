@@ -123,7 +123,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
 
   return <Overlay className="ov center qe-ov" onClick={onClose}>
     <div className="sheet wide dc-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={`Надиктовать · ${stage}`}>
-      <div className="shtitle"><div className="ttl">Надиктовать · {stage}</div></div>
+      <div className="shtitle"><div className="ttl">Надиктовать · {stage}</div><button type="button" className="link dc-close" onClick={onClose}>Закрыть</button></div>
       {step === 'input' && <>
         <form className="qe-voice" onSubmit={e => { e.preventDefault(); analyze(text); }}>
           {canSpeech && <div className="actions" style={{ margin: '0 0 8px' }}>
@@ -141,10 +141,6 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
           {!canSpeech && <div className="muted small">В этом браузере нет встроенного распознавания. Нажмите микрофон на клавиатуре iPad (нужна включённая «Диктовка») или введите текст.</div>}
           {err && <div className="err">{err}</div>}
         </form>
-        <div className="sheet-actions dc-actions">
-          <div style={{ flex: 1 }} />
-          <button type="button" className="btn sec" onClick={onClose}>Отмена</button>
-        </div>
       </>}
       {step === 'review' && parsed && <>
         <div className="vinfo">В карту ничего не записано, пока не нажмёте „Подтвердить“.</div>
@@ -165,7 +161,6 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
           <button type="button" className="btn pri" disabled={!canConfirm} onClick={() => void save()}>{confirmFieldsLabel(toSave)}</button>
           {doubtful > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful)}</button>}
           <button type="button" className="btn sec" onClick={() => setStep('input')}>Назад к тексту</button>
-          <button type="button" className="btn sec" onClick={onClose}>Отмена</button>
         </div>
       </>}
     </div>
