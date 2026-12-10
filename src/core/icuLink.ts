@@ -2,7 +2,7 @@
 // Контракт v1 (тот же текст в репозитории ОРИТ, core/anesthesia.ts и core/anesLink.ts):
 //   лист ОРИТ → карта: ссылка …/anesthesia-chart/#/icu?v=1&link=&pid=&day=&date=&name=&sp=&w=&age=&code=&al=&own=  и/или событие plan в ОРИТ на сервере (own / patient.owner — владелец, с 10.12.2026);
 //   карта → лист ОРИТ: события kind:'anesthesia' (op 'sync') в таблице events сервера ОРИТ и/или ссылка …/icu-chart/#/anesthesia?v=1&link=&day=&case=&num=&start=&end=&proc=.
-// Владелец приходит из ОРИТ (own / patient.owner) и записывается в поле «Владелец» карты, если оно пустое. На сервер наркозной карты ownerName по-прежнему не отправляется (NEVER_SENT). Что не пришло из ОРИТ — остаётся пустым.
+// Владелец приходит из ОРИТ (own / patient.owner) и записывается в поле «Владелец» карты, если оно пустое. ownerName карт теперь синхронизируется между устройствами (решение Александра 10.12.2026). Что не пришло из ОРИТ — остаётся пустым.
 import type { CaseRec } from '../db/db';
 import type { Species } from './logic';
 

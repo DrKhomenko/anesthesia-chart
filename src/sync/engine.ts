@@ -6,6 +6,7 @@ import type { SyncClient } from './client';
 export interface FailedItem { key: string; step: SyncStep; error: string }
 export interface SyncResult { pushed: number; pulled: number; received: number; conflicts: number; failed: FailedItem[]; cursor: Cursor }
 const BATCH = 200;
+const hasKey = (o: unknown, k: string) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
 const tableOf = (d: ChartDB, t: SyncTable) => (d as unknown as Record<string, Table<LocalRow, string>>)[t];
 
 /** Сколько записей ждёт отправки (все таблицы синхронизации). */
@@ -110,9 +111,11 @@ async function applyRow(d: ChartDB, row: RemoteRow): Promise<{ applied: boolean;
     }
     const dec = decideMerge(local, remote);
     if (dec === 'insert' || dec === 'apply' || dec === 'applyConflict') {
-      // Фото-снимки и данные владельца живут только на своём устройстве — не затираем.
+      // Фото-снимки живут только на своём устройстве — не затираем.
       if (t === 'vitals' && local) { remote.thumbnailMonitor = local.thumbnailMonitor ?? null; remote.thumbnailMachine = local.thumbnailMachine ?? null; }
-      if (t === 'cases' && local && typeof local.ownerName === 'string') remote.ownerName = local.ownerName;
+      // Владелец синхронизируется. Но если в пришедшей записи ключа ownerName нет вовсе (её записал старый клиент или старый сервер 1.1.0
+      // вырезал поле), это не «владелец очищен» — свой владелец остаётся. Явное ownerName: '' с другого устройства очищает поле.
+      if (t === 'cases' && local && !hasKey(row.data, 'ownerName') && typeof local.ownerName === 'string') remote.ownerName = local.ownerName;
       await tbl.put(remote);
       if (dec === 'applyConflict') {
         const entry: AuditEntry = { id: uuid(), caseId: (row.case_id ?? null), entityType: t, entityId: row.id, field: '*',

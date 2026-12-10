@@ -31,33 +31,59 @@ function memServer(opts: { rejectIf?: (r: RemoteRow) => boolean } = {}) {
   return { rows, client, calls };
 }
 
-describe('данные владельца не уходят на сервер (152-ФЗ)', () => {
-  it('toRemote убирает ownerName у карты, остальные поля остаются; у других таблиц ничего не убирается', () => {
+describe('владелец карт синхронизируется между устройствами (решение Александра 10.12.2026)', () => {
+  it('toRemote отправляет ownerName у карты; NEVER_SENT пуст', () => {
     const c = { ...newCase(), patientName: 'Бакс', ownerName: 'Иванов И. И.', allergiesNotes: 'нет' };
     const r = toRemote('cases', c as never);
-    expect('ownerName' in r.data).toBe(false);
-    expect(JSON.stringify(r)).not.toContain('Иванов');
+    expect(r.data.ownerName).toBe('Иванов И. И.');
     expect(r.data.patientName).toBe('Бакс'); expect(r.data.allergiesNotes).toBe('нет');
-    expect(NEVER_SENT.cases).toEqual(['ownerName']);
-    expect(toRemote('drugs', { id: 'd', updatedAt: '2026-11-27T10:00:00.000Z', version: 1, deviceId: 'a', name: 'ownerName?' } as never).data.name).toBe('ownerName?');
+    expect(NEVER_SENT.cases ?? []).toEqual([]);
   });
-  it('fromRemote даёт пустое имя владельца, а при обновлении своё значение не затирается', async () => {
-    const A = new ChartDB('own-a'), B = new ChartDB('own-b'); const srv = memServer();
+  it('новый клиент + новый сервер: владелец с устройства A появляется на B; правка владельца на B доходит до A', async () => {
+    const A = new ChartDB('own2-a'), B = new ChartDB('own2-b'); const srv = memServer();
     const c = newCase();
     await saveWithAudit(A.cases, 'Case', { ...c, patientName: 'Бакс', ownerName: 'Петров' }, { database: A });
     await syncOnce(srv.client, null, A);
-    expect(JSON.stringify([...srv.rows.values()])).not.toContain('Петров');
     await syncOnce(srv.client, null, B);
-    expect((await B.cases.get(c.id))!.ownerName).toBe('');
-    // B вводит своё имя владельца, потом A правит диагноз — у B владелец не пропадает
-    await saveWithAudit(B.cases, 'Case', { ...(await B.cases.get(c.id))!, ownerName: 'Сидоров' }, { database: B });
-    const a = (await A.cases.get(c.id))!;
-    await A.cases.put({ ...a, diagnosis: 'D', updatedAt: '2031-01-01T00:00:00.000Z', version: a.version + 5, syncState: 'pending' });
-    await syncOnce(srv.client, null, A);
-    // B отправляет свою (старее, будет отклонена) и забирает правку A
-    await syncOnce(srv.client, null, B);
+    expect((await B.cases.get(c.id))!.ownerName).toBe('Петров');
     const b = (await B.cases.get(c.id))!;
-    expect(b.diagnosis).toBe('D'); expect(b.ownerName).toBe('Сидоров');
+    await saveWithAudit(B.cases, 'Case', { ...b, ownerName: 'Сидоров' }, { database: B });
+    await syncOnce(srv.client, null, B);
+    await syncOnce(srv.client, null, A);
+    expect((await A.cases.get(c.id))!.ownerName).toBe('Сидоров');
+  });
+  it('явное ownerName: \'\' с другого устройства очищает владельца', async () => {
+    const A = new ChartDB('own3-a'), B = new ChartDB('own3-b'); const srv = memServer();
+    const c = newCase();
+    await saveWithAudit(A.cases, 'Case', { ...c, ownerName: 'Петров' }, { database: A });
+    await syncOnce(srv.client, null, A); await syncOnce(srv.client, null, B);
+    const b = (await B.cases.get(c.id))!;
+    await saveWithAudit(B.cases, 'Case', { ...b, ownerName: '' }, { database: B });
+    await syncOnce(srv.client, null, B); await syncOnce(srv.client, null, A);
+    expect((await A.cases.get(c.id))!.ownerName).toBe('');
+  });
+  it('новый клиент + старый сервер (вырезает ownerName): свой владелец не пропадает, когда с сервера приходит более новая версия без ключа', async () => {
+    const A = new ChartDB('own4-a'); const srv = memServer();
+    const c = newCase();
+    await saveWithAudit(A.cases, 'Case', { ...c, patientName: 'Бакс', ownerName: 'Петров' }, { database: A });
+    await syncOnce(srv.client, null, A);
+    // «старый сервер 1.1.0» хранит карту без ключа ownerName; другое устройство поправило диагноз позже
+    const k = `cases:${c.id}`; const row = srv.rows.get(k)!; const { ownerName: _o, ...rest } = row.data as Record<string, unknown>;
+    srv.rows.set(k, { ...row, data: { ...rest, diagnosis: 'D' }, updated_at: '2031-01-01T00:00:00.000Z', server_updated_at: '2031-01-01T00:00:01.000Z' });
+    await syncOnce(srv.client, null, A);
+    const a = (await A.cases.get(c.id))!;
+    expect(a.diagnosis).toBe('D'); expect(a.ownerName).toBe('Петров');
+  });
+  it('старая запись без поля владельца приходит с сервера — поле пустая строка, без ошибок', async () => {
+    const B = new ChartDB('own5-b'); const srv = memServer();
+    const c = newCase();
+    const r = toRemote('cases', { ...c, patientName: 'Мурка' } as never);
+    const { ownerName: _o, ...data } = r.data as Record<string, unknown>;
+    await srv.client.push([{ ...r, data }]);
+    const res = await syncOnce(srv.client, null, B);
+    expect(res.failed).toEqual([]);
+    const b = (await B.cases.get(c.id))!;
+    expect(b.patientName).toBe('Мурка'); expect(b.ownerName).toBe('');
   });
 });
 
@@ -213,7 +239,7 @@ describe('сервер клиники: клиент и вход', () => {
     expect(r).not.toBeNull(); expect(r!.pushed).toBe(pend); expect(r!.failed).toEqual([]);
     expect(await countPending(appDb)).toBe(0);
     expect(srvMem.rows.has(`cases:${c.id}`)).toBe(true);
-    expect(JSON.stringify([...srvMem.rows.values()])).not.toContain('Секрет');
+    expect(JSON.stringify([...srvMem.rows.values()])).toContain('Секрет');   // владелец теперь синхронизируется
     st = await getLocalSettings();
     expect(st.syncLastOkAt).toBeTruthy(); expect(st.syncLastError).toBeNull(); expect(st.syncLastPushed).toBe(pend);
     // повторный вход на тот же сервер очередь не раздувает

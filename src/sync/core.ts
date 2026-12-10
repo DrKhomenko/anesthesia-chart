@@ -37,8 +37,9 @@ export function jsonSafe<T>(v: T): T {
   }));
 }
 const LOCAL_ONLY = new Set(['syncState']);
-/** Поля, которые не уходят на сервер никогда (152-ФЗ: данные владельца животного). Остаются только на устройстве, где введены. */
-export const NEVER_SENT: Partial<Record<SyncTable, readonly string[]>> = { cases: ['ownerName'] };
+/** Поля, которые не уходят на сервер никогда. С 10.12.2026 (решение Александра) пусто: ownerName карт синхронизируется
+ *  (сервер icu-sync 1.2.0 хранит его; сервер 1.1.0 его отбрасывает — тогда клиент не даёт затереть своего владельца, см. engine). */
+export const NEVER_SENT: Partial<Record<SyncTable, readonly string[]>> = {};
 export function toRemote(tbl: SyncTable, rec: LocalRow): RemoteRow {
   const data: Record<string, unknown> = {};
   const never = NEVER_SENT[tbl] ?? [];
@@ -51,8 +52,8 @@ export function toRemote(tbl: SyncTable, rec: LocalRow): RemoteRow {
   };
 }
 export function fromRemote(r: RemoteRow): LocalRow {
-  // Данных владельца на сервере нет: у карты с другого устройства поле пустое (своё значение engine сохраняет при обновлении).
-  const blank: Record<string, unknown> = {};
+  // Старые записи без поля владельца: подставляем пустую строку, чтобы поле всегда было строкой.
+  const blank: Record<string, unknown> = r.tbl === 'cases' ? { ownerName: '' } : {};
   for (const f of NEVER_SENT[r.tbl] ?? []) blank[f] = '';
   return { ...blank, ...(r.data as LocalRow), id: r.id, updatedAt: r.updated_at, version: r.version, deviceId: r.device_id, deletedAt: r.deleted_at, syncState: 'synced' };
 }
