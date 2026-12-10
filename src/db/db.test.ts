@@ -60,9 +60,9 @@ describe('db', () => {
   });
   it('препарат в справочник: дедупликация, опиоиды не запрещены', async () => {
     const d = new ChartDB('t5'); await seed(d);
-    const a = await addDrugToFormulary({ name: 'Фентанил', concentration: 50, concentrationUnit: 'mcg/ml', doseUnit: 'mcg/kg', isControlled: true }, d);
+    const a = await addDrugToFormulary({ name: 'Фентанил', concentration: 50, concentrationUnit: 'mcg/ml', doseUnit: 'mcg/kg', isControlled: true, addedBy: 'АК' }, d);
     expect(a.ok && a.drug.name).toBe('Фентанил'); expect(a.ok && a.drug.isControlled).toBe(true);
-    const dup = await addDrugToFormulary({ name: 'фентанил' }, d);
+    const dup = await addDrugToFormulary({ name: 'фентанил', addedBy: 'АК' }, d);
     expect(dup.ok).toBe(false);
     expect(await d.drugs.filter(x => !x.deletedAt).count()).toBe(1);
   });
@@ -208,7 +208,7 @@ describe('введения вне справочника', () => {
   it('препарат из db.drugs, которого нет в утверждённом списке, всё равно помечается', async () => {
     const d = new ChartDB('off-form-cat-' + Math.random());
     await seed(d);
-    const added = await addDrugToFormulary({ name: 'Цефтриаксон' }, d);
+    const added = await addDrugToFormulary({ name: 'Цефтриаксон', addedBy: 'АК' }, d);
     expect(added.ok).toBe(true);
     const c = { ...newCase(), weightKg: '5' };
     const row = newDrugAdmin(c, added.ok ? added.drug : added.drug!);

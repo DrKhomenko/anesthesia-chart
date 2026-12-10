@@ -10,6 +10,7 @@ import { TimePicker, DosePicker, Field } from './pickers';
 import { hasNoDoseFlag } from '../core/dictationApply';
 import { OFF_FORMULARY_LABEL } from '../core/formulary';
 import { Overlay } from './overlay';
+import { INITIALS_REQUIRED, initialsOk } from '../core/drugAdded';
 
 export const ROUTES: RouteRu[] = ['в/в', 'в/м', 'п/к', 'внутрь'];
 export const CONC: Record<ConcUnit, string> = { 'mg/ml': 'мг/мл', 'mcg/ml': 'мкг/мл', percent: '%' };
@@ -242,7 +243,8 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
 }
 
 export function AddDrugForm({ name, onCancel, onSaved }: { name: string; onCancel: () => void; onSaved: (d: Drug) => void }) {
-  const [f, setF] = useState({ name, genericName: '', conc: '', concUnit: 'mg/ml' as ConcUnit, doseUnit: 'mg/kg' as DoseUnit, route: 'в/в' as RouteRu, controlled: false });
+  const [f, setF] = useState({ name, genericName: '', conc: '', concUnit: 'mg/ml' as ConcUnit, doseUnit: 'mg/kg' as DoseUnit, route: 'в/в' as RouteRu, controlled: false, by: '' });
+  const [err, setErr] = useState('');
   const n = parseNum(f.conc);
   const concOk = f.conc.trim() === '' || (Number.isFinite(n) && n > 0);
   return <div className="g" style={{ marginTop: 14 }}>
@@ -258,12 +260,17 @@ export function AddDrugForm({ name, onCancel, onSaved }: { name: string; onCance
     </div>
     <div className="row"><div className="seg" style={{ flex: 1 }}>{(Object.keys(DOSE) as DoseUnit[]).map(k => <button key={k} className={f.doseUnit === k ? 'on' : ''} onClick={() => setF({ ...f, doseUnit: k })}>{DOSE[k]}</button>)}</div>
       <div className="seg" style={{ flex: 1 }}>{ROUTES.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => setF({ ...f, route: r })}>{r}</button>)}</div></div>
+    <label className="field"><span className="fl">Инициалы (кто добавляет) *</span>
+      <input value={f.by} placeholder="напр. АК" autoCapitalize="characters" onChange={e => { setF({ ...f, by: e.target.value }); setErr(''); }} /></label>
+    {err && <div className="note" style={{ color: '#ff453a' }}>{err}</div>}
     <div className="row">
       <button className="btn sec" onClick={onCancel}>Отмена</button>
-      <button className="btn pri" disabled={!f.name.trim() || !concOk} onClick={async () => {
-        const r = await addDrugToFormulary({ name: f.name, genericName: f.genericName, concentration: f.conc.trim() === '' ? null : n, concentrationUnit: f.concUnit, doseUnit: f.doseUnit, route: f.route, isControlled: f.controlled });
+      <button className="btn pri" disabled={!f.name.trim() || !concOk || !initialsOk(f.by)} onClick={async () => {
+        if (!initialsOk(f.by)) { setErr(INITIALS_REQUIRED); return; }
+        const r = await addDrugToFormulary({ name: f.name, genericName: f.genericName, concentration: f.conc.trim() === '' ? null : n, concentrationUnit: f.concUnit, doseUnit: f.doseUnit, route: f.route, isControlled: f.controlled, addedBy: f.by });
         if (r.ok) onSaved(r.drug);
         else if (r.drug) onSaved(r.drug);
+        else if (r.reason === 'no_initials') setErr(INITIALS_REQUIRED);
       }}>+ Сохранить в справочник</button>
     </div>
   </div>;

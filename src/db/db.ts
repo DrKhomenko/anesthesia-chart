@@ -8,6 +8,7 @@ import { normalizeDefaultGas } from '../core/gas';
 import { DEFAULT_REMINDER_INTERVAL_MIN, normalizeReminderInterval } from '../core/reminder';
 import { DEFAULT_LOCAL_ANESTHETICS, type BlockGuidance, type BlockSide, type LocalAnestheticCat } from '../core/regional';
 import { ventModesOf } from '../core/ventModes';
+import { cleanInitials } from '../core/drugAdded';
 import { blockNamesOf as regionalBlockNamesOf, localAnestheticsOf as regionalLocalAnestheticsOf } from '../core/regional';
 import { LEGACY_PRESET_REGIONS, PRESET_DEVICES, PRESET_UMEC12_ID, PRESET_WATO_ID, sameRegions, type DeviceType, type FieldRegion } from '../core/devices';
 import { displayDrugName, isOffFormulary } from '../core/formulary';
@@ -68,6 +69,9 @@ export interface Drug extends Syncable {
   defaultRoutes: RouteRu[]; isControlled: boolean; isUserAdded: boolean; isActive: boolean;
   /** Интервал повторного введения, мин. Пусто — клиника не задала, ничего не предлагаем. */
   repeatIntervalMin?: number | null;
+  /** Кто и когда добавил препарат в справочник вручную (инициалы и ISO-время). Нет у старых записей. Синхронизируется вместе с записью. */
+  addedBy?: string;
+  addedAt?: string;
 }
 export interface ThresholdRec extends Syncable { species: Species; parameter: VitalParam; low: number | null; high: number | null; isDefaultFromPaperChart: boolean }
 export interface WeightRuleRec extends Syncable { species: Species; minKg: number | null; maxKg: number | null }
@@ -496,7 +500,7 @@ export async function addBreed(species: Species, rawName: string, database: Char
   return { ok: true, breed };
 }
 
-export async function addDrugToFormulary(p: { name: string; genericName?: string; concentration?: number | null; concentrationUnit?: ConcUnit; doseUnit?: DoseUnit; minDose?: number | null; maxDose?: number | null; route?: RouteRu; isControlled?: boolean }, database: ChartDB = db): Promise<{ ok: true; drug: Drug } | { ok: false; reason: 'empty' | 'duplicate'; existingName?: string; drug?: Drug }> {
+export async function addDrugToFormulary(p: { name: string; genericName?: string; concentration?: number | null; concentrationUnit?: ConcUnit; doseUnit?: DoseUnit; minDose?: number | null; maxDose?: number | null; route?: RouteRu; isControlled?: boolean; addedBy?: string }, database: ChartDB = db): Promise<{ ok: true; drug: Drug } | { ok: false; reason: 'empty' | 'duplicate' | 'no_initials'; existingName?: string; drug?: Drug }> {
   const all = await database.drugs.filter(d => !d.deletedAt).toArray();
   const check = canAddCatalogItem(p.name, all);
   if (!check.ok) {
@@ -509,6 +513,11 @@ export async function addDrugToFormulary(p: { name: string; genericName?: string
     doseUnit: p.doseUnit ?? 'mg/kg', minDose: p.minDose ?? null, maxDose: p.maxDose ?? null,
     defaultRoutes: [p.route ?? 'в/в'], isControlled: !!p.isControlled, isUserAdded: true, isActive: true,
   };
+  // Правило клиники: справочник может пополнить кто угодно, но обязательно со своими инициалами.
+  const addedBy = cleanInitials(p.addedBy);
+  if (!addedBy) return { ok: false, reason: 'no_initials' };
+  drug.addedBy = addedBy;
+  drug.addedAt = drug.createdAt;
   await saveWithAudit(database.drugs, 'Drug', drug, { database });
   return { ok: true, drug };
 }

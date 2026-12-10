@@ -9,6 +9,7 @@ import { RecoverySettingsSection } from './RecoverySettingsSection';
 import { AnesthesiaSettingsSection } from './AnesthesiaSettingsSection';
 import { SyncSection } from './SyncSection';
 import { BrandAbout } from './brand';
+import { INITIALS_REQUIRED, addedByCaption, initialsOk } from '../core/drugAdded';
 
 const ROUTES: RouteRu[] = ['в/в', 'в/м', 'п/к', 'внутрь', 'ингаляционно'];
 const CONC: Record<ConcUnit, string> = { 'mg/ml': 'мг/мл', 'mcg/ml': 'мкг/мл', percent: '%' };
@@ -31,14 +32,21 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   const [f, setF] = useState({ name: '', genericName: '', conc: '', concUnit: 'mg/ml' as ConcUnit, doseUnit: 'mg/kg' as DoseUnit, route: 'в/в' as RouteRu, controlled: false, minDose: '', maxDose: '' });
   const [bn, setBn] = useState({ dog: '', cat: '' });
   const [by, setBy] = useState('');
+  const [drugBy, setDrugBy] = useState('');
+  const [drugErr, setDrugErr] = useState('');
   const concN = num(f.conc);
   const minN = num(f.minDose); const maxN = num(f.maxDose);
-  const canAdd = f.name.trim() !== '' && concN !== undefined && (concN == null || concN > 0) && minN !== undefined && maxN !== undefined;
+  const canAdd = f.name.trim() !== '' && concN !== undefined && (concN == null || concN > 0) && minN !== undefined && maxN !== undefined && initialsOk(drugBy);
   const save = async (fn: () => Promise<unknown>) => { onSaved('saving'); await fn(); onSaved('saved'); };
-  const addDrug = () => save(async () => {
-    await addDrugToFormulary({ name: f.name, genericName: f.genericName, concentration: concN ?? null, concentrationUnit: f.concUnit, doseUnit: f.doseUnit, minDose: minN ?? null, maxDose: maxN ?? null, route: f.route, isControlled: f.controlled });
+  const addDrug = async () => {
+    if (!initialsOk(drugBy)) { setDrugErr(INITIALS_REQUIRED); return; }
+    onSaved('saving');
+    const r = await addDrugToFormulary({ name: f.name, genericName: f.genericName, concentration: concN ?? null, concentrationUnit: f.concUnit, doseUnit: f.doseUnit, minDose: minN ?? null, maxDose: maxN ?? null, route: f.route, isControlled: f.controlled, addedBy: drugBy });
+    onSaved('saved');
+    if (!r.ok) { setDrugErr(r.reason === 'no_initials' ? INITIALS_REQUIRED : r.reason === 'duplicate' ? `«${r.existingName ?? f.name.trim()}» уже есть в справочнике` : 'Укажите название препарата'); return; }
+    setDrugErr('');
     setF({ ...f, name: '', genericName: '', conc: '', controlled: false, minDose: '', maxDose: '' });
-  });
+  };
   const setTh = (t: ThresholdRec, k: 'low' | 'high', v: number | null) => save(() => saveWithAudit(db.thresholds, 'AlarmThreshold', { ...t, [k]: v, isDefaultFromPaperChart: false }));
   const setW = (w: WeightRuleRec, k: 'minKg' | 'maxKg', v: number | null) => save(() => saveWithAudit(db.weightRules, 'WeightSanityRule', { ...w, [k]: v }));
   const setLim = (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null) => save(async () => {
@@ -74,14 +82,18 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
         <div className="row"><span className="muted" style={{ width: 150 }}>Путь</span><div className="seg" style={{ flex: 1 }}>{ROUTES.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => setF({ ...f, route: r })} style={{ fontSize: 15 }}>{r === 'ингаляционно' ? 'ингал.' : r}</button>)}</div></div>
         <div className="row"><span className="muted" style={{ width: 150 }}>Контролируемый</span><div className="seg" style={{ flex: 1 }}>
           <button className={!f.controlled ? 'on' : ''} onClick={() => setF({ ...f, controlled: false })}>Нет</button><button className={f.controlled ? 'on' : ''} onClick={() => setF({ ...f, controlled: true })}>Да</button></div></div>
-        <button className="btn pri" disabled={!canAdd} onClick={addDrug}>+ Добавить препарат</button>
+        <label className="field"><span className="fl">Инициалы (кто добавляет) *</span>
+          <input value={drugBy} placeholder="напр. АК" autoCapitalize="characters" onChange={e => { setDrugBy(e.target.value); setDrugErr(''); }} /></label>
+        {drugErr && <div className="note" style={{ color: '#ff453a' }}>{drugErr}</div>}
+        <button className="btn pri" disabled={!canAdd} onClick={() => void addDrug()}>+ Добавить препарат</button>
         <div className="muted small">Дозы приложение не подставляет. Концентрацию можно оставить пустой, но тогда мл не посчитаются. Опиоиды и фентанил добавлять можно.</div></div></section>
       <section className="card"><div className="h">Справочник препаратов<span className="r">{drugs.length}</span></div>
         {drugs.length === 0 && <div className="note">Пока пусто. Добавьте препараты своей клиники.</div>}
         <div className="g" style={{ gap: 8 }}>{drugs.map(d => <div key={d.id} className="g" style={{ background: 'var(--field)', borderRadius: 14, padding: 10 }}>
           <div className="row" style={{ alignItems: 'center' }}>
             <div style={{ flex: 1 }}><b style={{ fontSize: 18, opacity: d.isActive ? 1 : .45 }}>{d.name}</b> <span className="muted small">{d.genericName}</span>
-              <div className="muted small">{d.defaultConcentration != null ? `${fmt(d.defaultConcentration, 3)} ${CONC[d.concentrationUnit]}` : 'концентрация не задана'} · доза в {DOSE[d.doseUnit]} · {d.defaultRoutes.join(', ')}</div></div>
+              <div className="muted small">{d.defaultConcentration != null ? `${fmt(d.defaultConcentration, 3)} ${CONC[d.concentrationUnit]}` : 'концентрация не задана'} · доза в {DOSE[d.doseUnit]} · {d.defaultRoutes.join(', ')}</div>
+              {addedByCaption(d) && <div className="muted" style={{ fontSize: 12, opacity: .75 }}>{addedByCaption(d)}</div>}</div>
             {d.isControlled && <span className="tag o">контролируемый</span>}
             <button className="btn sm sec" onClick={() => save(() => saveWithAudit(db.drugs, 'Drug', { ...d, isActive: !d.isActive }))}>{d.isActive ? 'Скрыть' : 'Показать'}</button>
             <button className="x" aria-label="Удалить" onClick={() => { if (confirm(`Удалить «${d.name}» из справочника?`)) void save(() => softDelete(db.drugs, 'Drug', d.id)); }}>✕</button>
