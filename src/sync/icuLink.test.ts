@@ -147,3 +147,28 @@ describe('запросы «Анестезия» из ОРИТ', () => {
     expect(seen).toHaveLength(2); expect(seen[1].after).toBe('x999');
   });
 });
+
+describe('владелец из ОРИТ → поле «Владелец» наркозной карты', () => {
+  it('ссылка с own: владелец в импорте, в карте и на экране подтверждения; без own — пусто, строки нет', () => {
+    const i = parseIcuHash(hash({ name: 'Мурка', own: 'Иванова М.' }))!;
+    expect(i.owner).toBe('Иванова М.');
+    expect(caseFromImport(newCase(), i).ownerName).toBe('Иванова М.');
+    expect(importRows(i).find(r => r.k === 'Владелец')!.v).toBe('Иванова М.');
+    const bare = parseIcuHash(hash({ name: 'Мурка' }))!;
+    expect(bare.owner).toBe('');
+    expect(caseFromImport(newCase(), bare).ownerName).toBe('');
+    expect(importRows(bare).some(r => r.k === 'Владелец')).toBe(false);
+  });
+  it('уже введённый в карте владелец не затирается', () => {
+    const c = caseFromImport({ ...newCase(), ownerName: 'Свой' }, parseIcuHash(hash({ own: 'Из ОРИТ' }))!);
+    expect(c.ownerName).toBe('Свой');
+  });
+  it('список «Из ОРИТ» (событие plan): patient.owner доходит до импорта', () => {
+    const at = '2026-12-08T11:40:00.000Z';
+    const row = { tbl: 'events' as const, id: 'e1', updated_at: at, device_id: 'icu', data: { id: 'e1', kind: 'anesthesia', rowId: 'L1', patientDayId: 'd1', time: at, authorInitials: 'АК', createdAt: at,
+      anesthesia: { v: 1, op: 'plan', patientId: 'p1', dayDate: '2026-12-08', patient: { name: 'Мурка', owner: 'Иванова М.' } } } };
+    const p = planFromRow(row)!;
+    expect(p.owner).toBe('Иванова М.');
+    expect(caseFromImport(newCase(), planToImport(p)).ownerName).toBe('Иванова М.');
+  });
+});

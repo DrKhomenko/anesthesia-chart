@@ -1,13 +1,13 @@
 // Связь наркозной карты с листом ОРИТ (модуль ОРИТ: https://drkhomenko.github.io/icu-chart/). Чистая логика, без сети и базы.
 // Контракт v1 (тот же текст в репозитории ОРИТ, core/anesthesia.ts и core/anesLink.ts):
-//   лист ОРИТ → карта: ссылка …/anesthesia-chart/#/icu?v=1&link=&pid=&day=&date=&name=&sp=&w=&age=&code=&al=  и/или событие plan в ОРИТ на сервере;
+//   лист ОРИТ → карта: ссылка …/anesthesia-chart/#/icu?v=1&link=&pid=&day=&date=&name=&sp=&w=&age=&code=&al=&own=  и/или событие plan в ОРИТ на сервере (own / patient.owner — владелец, с 10.12.2026);
 //   карта → лист ОРИТ: события kind:'anesthesia' (op 'sync') в таблице events сервера ОРИТ и/или ссылка …/icu-chart/#/anesthesia?v=1&link=&day=&case=&num=&start=&end=&proc=.
-// Данных владельца в обмене нет (152-ФЗ): ownerName никуда не уходит. Что не пришло из ОРИТ — остаётся пустым.
+// Владелец приходит из ОРИТ (own / patient.owner) и записывается в поле «Владелец» карты, если оно пустое. На сервер наркозной карты ownerName по-прежнему не отправляется (NEVER_SENT). Что не пришло из ОРИТ — остаётся пустым.
 import type { CaseRec } from '../db/db';
 import type { Species } from './logic';
 
 export interface IcuLink { linkId: string; patientId: string; dayId: string; dayDate: string; code?: string }
-export interface IcuImport extends IcuLink { name: string; speciesRaw: string; species: Species | null; weightKg: string; age: string; allergies: string }
+export interface IcuImport extends IcuLink { name: string; speciesRaw: string; species: Species | null; weightKg: string; age: string; allergies: string; owner: string }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
@@ -23,7 +23,7 @@ export function parseIcuHash(hash: string): IcuImport | null {
   if (!linkId || !patientId || !dayId || !DAY.test(dayDate)) return null;
   const g = (k: string) => (p.get(k) ?? '').trim().slice(0, 300);
   const speciesRaw = g('sp');
-  return { linkId, patientId, dayId, dayDate, code: g('code') || undefined, name: g('name'), speciesRaw, species: speciesFromRu(speciesRaw), weightKg: g('w').replace(',', '.'), age: g('age'), allergies: g('al') };
+  return { linkId, patientId, dayId, dayDate, code: g('code') || undefined, name: g('name'), speciesRaw, species: speciesFromRu(speciesRaw), weightKg: g('w').replace(',', '.'), age: g('age'), allergies: g('al'), owner: g('own') };
 }
 
 /** Заполнить пустую карту данными из ОРИТ. Вес остаётся неподтверждённым (врач подтверждает сам); вид — только собака/кошка, иначе не меняем и показываем предупреждение. */
@@ -33,6 +33,7 @@ export function caseFromImport(base: CaseRec, imp: IcuImport): CaseRec {
     ...base, icuLink: link,
     patientName: imp.name || base.patientName, ageText: imp.age || base.ageText, weightKg: imp.weightKg || base.weightKg, weightConfirmedAt: null,
     allergiesNotes: imp.allergies || base.allergiesNotes, species: imp.species ?? base.species,
+    ownerName: base.ownerName || imp.owner,
   };
 }
 /** Что показать врачу на экране подтверждения: строки «поле — значение», пустое помечено. */
@@ -41,7 +42,7 @@ export function importRows(imp: IcuImport): { k: string; v: string; empty: boole
   return [
     r('Кличка', imp.name), r('Вид', imp.speciesRaw, imp.speciesRaw && !imp.species ? 'в карте только собака и кошка — выберите вид вручную' : undefined),
     r('Вес, кг', imp.weightKg.replace('.', ','), imp.weightKg ? 'вес нужно подтвердить в карте' : 'в листе ОРИТ вес не записан'),
-    r('Возраст', imp.age), r('Код листа ОРИТ', imp.code ?? ''), ...(imp.allergies ? [r('Аллергии', imp.allergies)] : []),
+    r('Возраст', imp.age), r('Код листа ОРИТ', imp.code ?? ''), ...(imp.allergies ? [r('Аллергии', imp.allergies)] : []), ...(imp.owner ? [r('Владелец', imp.owner)] : []),
   ];
 }
 
@@ -93,7 +94,7 @@ export const icuBaseOf = (baseUri: string): string => new URL('../icu-chart/', b
 export const hasTimes = (c: CaseRec): boolean => !!(c.anesthesiaStartAt || c.anesthesiaEndAt);
 
 // ---------- запросы из ОРИТ (plan) ----------
-export interface IcuPlan { linkId: string; patientId: string; dayId: string; dayDate: string; by: string; at: string; name: string; speciesRaw: string; weightKg: string; age: string; code: string; allergies: string }
+export interface IcuPlan { linkId: string; patientId: string; dayId: string; dayDate: string; by: string; at: string; name: string; speciesRaw: string; weightKg: string; age: string; code: string; allergies: string; owner: string }
 /** Строка с сервера ОРИТ → запрос на анестезию (op plan) или null. Строки других видов и битые игнорируются. */
 export function planFromRow(row: { tbl?: string; data?: unknown }): IcuPlan | null {
   if (row?.tbl !== 'events' || !row.data || typeof row.data !== 'object') return null;
@@ -104,7 +105,7 @@ export function planFromRow(row: { tbl?: string; data?: unknown }): IcuPlan | nu
   const s = (x: unknown) => (typeof x === 'string' ? x.trim().slice(0, 300) : '');
   const linkId = s(e.rowId), dayId = s(e.patientDayId), patientId = s(a.patientId), dayDate = s(a.dayDate), at = s(e.time);
   if (!linkId || !dayId || !patientId || !DAY.test(dayDate) || !ISO.test(at)) return null;
-  return { linkId, patientId, dayId, dayDate, by: s(e.authorInitials), at, name: s(pt.name), speciesRaw: s(pt.species), weightKg: s(pt.weightKg).replace(',', '.'), age: s(pt.age), code: s(pt.code), allergies: s(pt.allergies) };
+  return { linkId, patientId, dayId, dayDate, by: s(e.authorInitials), at, name: s(pt.name), speciesRaw: s(pt.species), weightKg: s(pt.weightKg).replace(',', '.'), age: s(pt.age), code: s(pt.code), allergies: s(pt.allergies), owner: s(pt.owner) };
 }
 /** Отменённые связи (op cancel без restore после него) — запрос не показываем. */
 export function cancelledLinks(rows: { tbl?: string; data?: unknown }[]): Set<string> {
@@ -117,7 +118,7 @@ export function cancelledLinks(rows: { tbl?: string; data?: unknown }[]): Set<st
   }
   return new Set([...last].filter(([, v]) => v.op === 'cancel').map(([k]) => k));
 }
-export const planToImport = (p: IcuPlan): IcuImport => ({ linkId: p.linkId, patientId: p.patientId, dayId: p.dayId, dayDate: p.dayDate, code: p.code || undefined, name: p.name, speciesRaw: p.speciesRaw, species: speciesFromRu(p.speciesRaw), weightKg: p.weightKg, age: p.age, allergies: p.allergies });
+export const planToImport = (p: IcuPlan): IcuImport => ({ linkId: p.linkId, patientId: p.patientId, dayId: p.dayId, dayDate: p.dayDate, code: p.code || undefined, name: p.name, speciesRaw: p.speciesRaw, species: speciesFromRu(p.speciesRaw), weightKg: p.weightKg, age: p.age, allergies: p.allergies, owner: p.owner });
 export const PLAN_WINDOW_MS = 36 * 3600 * 1000;
 
 /** Подпись для PDF наркозной карты: код листа ОРИТ, только если карта связана с ОРИТ (иначе пусто). Кода нет — только дата листа. */
