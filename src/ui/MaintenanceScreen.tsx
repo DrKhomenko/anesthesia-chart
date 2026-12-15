@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CLINIC_SETTINGS_ID, clinicVentModes, db, defaultGasOf, getLocalSettings, saveWithAudit, upsertVitalTick, valuesToTickPatch, type DeviceRec, type LocalSettings, type VitalTick } from '../db/db';
+import { CLINIC_SETTINGS_ID, clinicVentModes, db, defaultGasOf, getLocalSettings, saveWithAudit, upsertVitalTick, lateEntryText, valuesToTickPatch, type DeviceRec, type LocalSettings, type VitalTick } from '../db/db';
 import { fmt, fmtTime, parseNum } from '../core/logic';
 import { emptyValues, resolveTickTime, type ParsedValue } from '../core/vision';
 import { cloudNotReadyReason, downscaleImage, makeThumbnail, shortCloudError, shouldFallbackToDevice, prepareCloudImage, recognitionProviderOf, recognizeWithFallback, warpPhoto } from './visionClient';
@@ -300,7 +300,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
       <div className="vtable-wrap"><table className="vtable">
         <thead><tr><th>Время</th>{cols.map(col => <th key={col.key}>{col.label}</th>)}</tr></thead>
         <tbody>{ticks.map(t => { const inBolus = bolusesAt(boluses, t.at); return <tr key={t.id} className={`${t.id === selected?.id ? 'on' : ''} ${inBolus.length ? 'in-bolus' : ''}`} onClick={() => setSelId(t.id)}>
-          <td className="l">{inBolus.length > 0 && <i className="bolus-mark" title="болюс" />}{fmtTime(new Date(t.at))}</td>
+          <td className="l">{inBolus.length > 0 && <i className="bolus-mark" title="болюс" />}{fmtTime(new Date(t.at))}{t.lateEntry && <small className="late-note">{lateEntryText(t)}</small>}</td>
           {cols.map(col => <td key={col.key}>{col.get(t)}</td>)}
         </tr>; })}</tbody>
       </table></div>

@@ -188,7 +188,9 @@ export interface VitalFields {
   sourceMonitorId?: string | null; sourceMachineId?: string | null;
   thumbnailMonitor?: string | null; thumbnailMachine?: string | null;
 }
-export interface VitalTick extends Syncable, VitalFields { caseId: string; at: string }
+export interface VitalTick extends Syncable, VitalFields { caseId: string; at: string;
+  /** Запись сохранена больше чем через 1 ч после времени измерения: время сохранения и инициалы. */
+  lateEntry?: { savedAt: string; by: string } | null }
 export interface Infusion extends Syncable {
   caseId: string; line: number;
   drugId?: string | null;
@@ -561,6 +563,16 @@ export function tickToValues(tick: VitalFields, fieldKeys: string[]): Record<str
 }
 
 /** Создать или дополнить запись той же минуты. Новые непустые поля дописываются, старые пустым не затираются. */
+/** «Хоменко А.» → «ХА»; пусто — пустая строка. */
+export function initialsFromName(name: string): string {
+  return name.trim().split(/[\s.]+/).filter(Boolean).map(w => w[0]!.toUpperCase()).join('').slice(0, 3);
+}
+export function lateEntryText(t: { lateEntry?: { savedAt: string; by: string } | null }): string {
+  if (!t.lateEntry) return '';
+  const hm = new Date(t.lateEntry.savedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return 'внесено позже · ' + hm + (t.lateEntry.by ? ' · ' + t.lateEntry.by : '');
+}
+
 export async function upsertVitalTick(opts: {
   caseId: string; at: Date | string; patch: Partial<VitalFields>;
   database?: ChartDB; reason?: string | null;
@@ -573,10 +585,20 @@ export async function upsertVitalTick(opts: {
   for (const [k, v] of Object.entries(opts.patch) as [keyof VitalFields, unknown][]) {
     if (v != null && v !== '') (clean as Record<string, unknown>)[k] = v;
   }
+  const savedAt = new Date();
+  const late = savedAt.getTime() - new Date(atIso).getTime() > 60 * 60000;
+  const lateOf = async (prev?: VitalTick['lateEntry']) => {
+    if (prev) return prev;
+    if (!late) return undefined;
+    const c = await d.cases.get(opts.caseId);
+    return { savedAt: savedAt.toISOString(), by: initialsFromName(c?.anesthesiologist || c?.anesthetist || '') };
+  };
   if (existing) {
-    return saveWithAudit(d.vitals, 'VitalTick', fillMapOnVitals({ ...existing, ...clean }), { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
+    const le = Object.keys(clean).length ? await lateOf(existing.lateEntry) : existing.lateEntry;
+    return saveWithAudit(d.vitals, 'VitalTick', fillMapOnVitals({ ...existing, ...clean, ...(le ? { lateEntry: le } : {}) }), { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
   }
-  const rec: VitalTick = fillMapOnVitals({ ...meta(), caseId: opts.caseId, at: atIso, ...clean });
+  const le = await lateOf();
+  const rec: VitalTick = fillMapOnVitals({ ...meta(), caseId: opts.caseId, at: atIso, ...clean, ...(le ? { lateEntry: le } : {}) });
   return saveWithAudit(d.vitals, 'VitalTick', rec, { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
 }
 

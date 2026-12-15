@@ -711,3 +711,27 @@ td.pbolus{font-size:9px}
 .remind-line.due .remind-line-main{font-weight:700}
 .remind-line-act{flex:0 0 auto;min-height:36px;padding:0 10px;border-radius:9px;color:inherit;opacity:.85;font-size:14px;font-weight:600;white-space:nowrap}
 @media (max-width:600px){.remind-line{padding-left:10px;font-size:14px;gap:0}.remind-line-act{padding:0 7px;font-size:13px}}
+/* ---- «Новая запись»: клавиатура и нижняя строка закреплены внизу, прокручивается только то, что над клавиатурой ---- */
+.qe-pad{flex:0 0 auto;padding-top:6px;background:#1c1c1e}
+.qe-pad .qe-keys,.qe-pad .qe-enums{flex:0 0 auto}
+.qe-scroll .qe-body{flex:0 0 auto}
+.qe-voice-fold{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:6px 12px;border-radius:12px;background:var(--field);color:var(--mut);font-size:15px;font-weight:500;text-align:left}
+.qe-voice-fold-a{flex:0 0 auto;color:var(--mut)}
+.qe-voice-fold-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Баннер черновика — одна серая строка: нажатие открывает черновик, «×» сбрасывает */
+.draftbar{flex-wrap:nowrap;padding:2px 4px 2px 6px;gap:4px}
+.draftbar-open{flex:1;min-width:0;min-height:40px;text-align:left;background:none;border:0;color:var(--mut);font-size:15px;font-weight:500;padding:0 8px}
+.draftbar-x{flex:0 0 auto;min-width:40px;min-height:40px;background:none;border:0;color:var(--mut);font-size:22px;line-height:1;padding:0}
+.late-note{display:block;color:var(--mut);font-size:11px;font-weight:500;white-space:nowrap}
+.from-draft{display:block;color:var(--mut);font-size:12px;font-weight:500;text-align:center;margin-top:-4px}
+/* строка «Режим» по сетке: подпись слева, чипы во второй колонке, перенос внутри неё */
+.qe-mode,.qe-mode[class]{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:start;gap:6px 10px;flex-direction:row}
+.qe-mode>span:first-child{min-height:40px;display:flex;align-items:center}
+@media (max-width:600px){.qe-mode,.qe-mode[class]{flex-direction:row;grid-template-columns:56px minmax(0,1fr)}}
+.qe-mode .mode-from{display:block;margin:0;text-align:left;font-size:11px}
+/* пометка восстановленного из черновика значения */
+[data-from-draft]{position:relative}
+.field[data-from-draft]::after{content:'из черновика';position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:11px;font-weight:500;pointer-events:none}
+label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[data-from-draft]::after,.chips[data-from-draft]::after{content:'из черновика';display:block;color:var(--mut);font-size:11px;font-weight:500;margin-top:2px}
+.plate{color:#8e8e93;font-size:8pt;font-weight:400}
+@media print{.plate{color:#666}}

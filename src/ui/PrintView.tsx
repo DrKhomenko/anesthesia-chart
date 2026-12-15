@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick } from '../db/db';
+import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick, lateEntryText } from '../db/db';
 import { SPECIES_RU, fmt, fmtTime } from '../core/logic';
 import { computeTimeline, fmtDuration } from '../core/timeline';
 import { OffTag } from './formBits';
@@ -128,7 +128,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     <h2>Показатели (поддержание)</h2>
     {ticks.length === 0 ? <div className="psub">Нет записей</div> :
       <table><thead><tr><th>Время</th><th>ЧСС</th><th>SpO₂</th><th>EtCO₂</th><th>АД С/Д/Ср</th><th>T</th><th>ЧД</th><th>Режим</th><th>VT</th><th>Болюс</th><th>{gasColumnLabel(ticks, resolveCaseGas({ maintenanceGas: c.maintenanceGas, inductionGas: c.induction?.gas, defaultGas }))}</th></tr></thead><tbody>
-        {ticks.map(t => <tr key={t.id}><td>{tm(t.at)}</td><td className="n">{n(t.hr)}</td><td className="n">{n(t.spo2)}</td><td className="n">{n(t.etco2)}</td>
+        {ticks.map(t => <tr key={t.id}><td>{tm(t.at)}{t.lateEntry && <div className="plate">{lateEntryText(t)}</div>}</td><td className="n">{n(t.hr)}</td><td className="n">{n(t.spo2)}</td><td className="n">{n(t.etco2)}</td>
           <td className="n">{t.sys == null && t.dia == null && t.map == null ? '—' : `${n(t.sys)}/${n(t.dia)}/${n(t.map)}${t.mapManual ? ' вруч.' : ''}`}</td><td className="n">{n(t.tempC ?? t.t2, 1)}</td>
           <td className="n">{n(t.rr ?? t.rrMeas)}</td><td>{t.ventMode || '—'}</td><td className="n">{n(t.vtInsp)}</td>
           <td className="pbolus">{bolusesAt(infusions, t.at).map(b => b.solutionName || 'болюс').join(', ')}</td><td className="n">{formatTickGas(t, fmt)}</td></tr>)}

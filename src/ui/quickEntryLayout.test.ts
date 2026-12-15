@@ -65,7 +65,8 @@ describe('«Новая запись»: клавиатура на iPhone и пр�
   });
 
   it('нижняя строка вне прокрутки, чипы «Режим» переносятся', () => {
-    expect(src).toContain('</div>\n      {!needGas && field && <div className="qe-nav">');
+    expect(src).toContain('</div>\n      {!needGas && field && <div className="qe-pad">');
+    expect(src.indexOf('className="qe-pad"')).toBeLessThan(src.indexOf('className="qe-nav"'));
     expect(css).toMatch(/\.qe-mode-chips,\.qe-mode \.chipbar\{flex-wrap:wrap/);
   });
 });

@@ -67,6 +67,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const [touch, setTouch] = useState<Record<string, FieldTouch>>({});
   const [mapManual, setMapManual] = useState(!!state.mapManual);
   const [voiceText, setVoiceText] = useState('');
+  const [voiceFolded, setVoiceFolded] = useState(false);
   const [voiceParsed, setVoiceParsed] = useState<{ values: Record<string, string>; unknown: string[] } | null>(null);
   const [voiceKeys, setVoiceKeys] = useState<Set<string>>(() => new Set());
   const lastParsedVoice = useRef('');
@@ -102,6 +103,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     if (!field) return;
     const t: FieldTouch = how ?? (v.trim() === '' ? 'cleared' : 'edited');
     setTouch(s => ({ ...s, [field.key]: t }));
+    if (field) unmark(field.key);
     if (field.key === 'nibpMap') setMapManual(t === 'edited' && v.trim() !== '');
     setDraft(s => {
       const next = { ...s, [field.key]: t === 'cleared' ? '' : v };
@@ -123,12 +125,13 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     let man = mapManual;
     if (field.key === 'nibpMap') man = false;
     setTouch(t); setDraft(d); if (field.key === 'nibpMap') setMapManual(false);
+    unmark(field.key);
     if (last) commitWith(d, t, man); else skip();
   };
   const copyAll = () => setDraft(s => {
     const n = copyAllPrevious(s, allFields.map(f => f.key), state.previous);
     const t: Record<string, FieldTouch> = { ...touch };
-    for (const f of allFields) if ((n[f.key] ?? '').trim() !== '') t[f.key] = 'edited';
+    for (const f of allFields) if ((n[f.key] ?? '').trim() !== '') { t[f.key] = 'edited'; unmark(f.key); }
     setTouch(t);
     const m = calcMap(n.nibpSys, n.nibpDia);
     const typed = (n.nibpMap ?? '').trim();
@@ -160,6 +163,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const modeOptions = modesForPicker(modeField?.enumValues ?? [...DEFAULT_VENT_MODES], modeVal || formatPrevious(state.previous, 'ventMode'));
   const setMode = (v: string, how: FieldTouch) => {
     setTouch(s => ({ ...s, ventMode: how }));
+    unmark('ventMode');
     setDraft(s => ({ ...s, ventMode: v }));
   };
 
@@ -189,7 +193,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     });
     setTouch(s => {
       const next = { ...s };
-      for (const k of keys) next[k] = 'edited';
+      for (const k of keys) { next[k] = 'edited'; unmark(k); }
       return next;
     });
     if (result.mapManual) setMapManual(true);
@@ -264,7 +268,17 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
       if (d.dictPhaseTouched) { setDictPhase(d.dictPhase ?? 'maintenance'); setDictPhaseTouched(true); }
     }, 800);
   };
-  const continueDraft = () => { if (stored) applyStored(stored.data); setOffer(false); };
+  const [fromDraft, setFromDraft] = useState<Set<string>>(new Set());
+  const unmark = (k: string) => setFromDraft(s => { if (!s.has(k)) return s; const n = new Set(s); n.delete(k); if (k === 'nibpSys' || k === 'nibpDia') n.delete('nibpMap'); return n; });
+  const continueDraft = () => {
+    if (stored) {
+      applyStored(stored.data);
+      const keys = new Set<string>();
+      for (const [k, t] of Object.entries(stored.data.touch ?? {})) if (t && t !== 'untouched') keys.add(k);
+      setFromDraft(keys);
+    }
+    setOffer(false);
+  };
   const deleteDraft = () => { clearQeDraft(draftKey); setOffer(false); };
 
   const ghost = !!field && fieldTouch === 'untouched' && raw === '' && prevText !== '' && !autoMap;
@@ -288,17 +302,19 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
       {offer && stored && <DraftBar t={stored.t} pending onContinue={continueDraft} onDelete={deleteDraft} />}
       <div className="qe-scroll">
       {state.mergeNote && <div className="note" style={{ marginBottom: 8 }}>{state.mergeNote}</div>}
-      <form className={`qe-voice ${(voiceParsed && (Object.keys(voiceParsed.values).length || voiceParsed.unknown.length)) || dictItems.length ? 'has-result' : ''}`} onSubmit={e => { e.preventDefault(); applyVoice(voiceText, true); }}>
+      <form className={`qe-voice ${(voiceParsed && (Object.keys(voiceParsed.values).length || voiceParsed.unknown.length)) || dictItems.length ? 'has-result' : ''}`} onSubmit={e => { e.preventDefault(); applyVoice(voiceText, true); if (voiceText.trim()) setVoiceFolded(true); }}>
         <label className="qe-voice-lab" htmlFor="qe-voice">Голосом</label>
-        <div className="qe-voice-row">
+        {voiceFolded && voiceText.trim() ? <button type="button" className="qe-voice-fold" onClick={() => setVoiceFolded(false)} aria-label="Показать фразу целиком">
+          <span className="qe-voice-fold-a" aria-hidden="true">▸</span><span className="qe-voice-fold-t">{voiceText}</span>
+        </button> : <div className="qe-voice-row">
           <textarea id="qe-voice" ref={voiceRef} rows={1} lang="ru" inputMode="text" enterKeyHint="done"
             autoFocus autoComplete="off" autoCorrect="on" autoCapitalize="sentences" spellCheck
             placeholder={VOICE_PLACEHOLDER} value={voiceText}
-            onChange={e => setVoiceText(e.target.value.replace(/\s*\n\s*/g, ' '))}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyVoice(voiceText, true); } }}
+            onChange={e => { setVoiceText(e.target.value.replace(/\s*\n\s*/g, ' ')); setVoiceFolded(false); }}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyVoice(voiceText, true); if (voiceText.trim()) setVoiceFolded(true); } }}
             aria-label="Голосом" />
           <button type="submit" className="btn sm sec">Разобрать</button>
-        </div>
+        </div>}
         <div className="muted small qe-voice-hint">{VOICE_HINT}</div>
         {dictation && dictItems.length > 0 && (
           <div className="qe-voice-review">
@@ -338,7 +354,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
         </div>
       </div>
       {modeField && <div className="qe-mode">
-        <span className="muted small">Режим</span>
+        <span className="muted small">Режим{fromDraft.has('ventMode') && modeTouch !== 'untouched' ? <small className="from-draft mode-from">из черновика</small> : null}</span>
         <div className="chipbar qe-mode-chips">
           <button type="button" className={`chip ${modeTouch === 'cleared' || (modeTouch === 'edited' && modeVal === '') ? 'on' : ''}`}
             onClick={() => setMode('', 'cleared')}>—</button>
@@ -365,6 +381,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
           <div className={`qe-val ${ghost ? 'ghost' : ''} ${!ghost && voiceKeys.has(field.key) ? 'voice' : ''} ${oor && effective ? 'warn' : ''}`} aria-live="polite">
             {display || '—'}
           </div>
+          {fromDraft.has(field.key) && !ghost && effective && <div className="from-draft">из черновика</div>}
           {oor && effective && <div className="lh w qe-hint">вне рамки {field.min ?? '…'}–{field.max ?? '…'}</div>}
           {field.key === 'nibpMap' && autoMap && <div className="muted small qe-hint">считается само из САД и ДАД · можно поправить</div>}
           {field.key === 'nibpMap' && mapManual && <div className="muted small qe-hint">вручную
@@ -372,22 +389,24 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
           </div>}
           {ghost && <div className="muted small qe-hint">прошлое значение · «Далее» сохранит его, «не измерялось» — не переносить</div>}
           {fieldTouch === 'cleared' && <div className="muted small qe-hint">не измерялось · прошлое не переносится</div>}
-          {field.kind === 'enum' && field.enumValues
-            ? <div className="qe-enums">
-                <button type="button" className={`qe-enum ${fieldTouch === 'cleared' || (fieldTouch === 'edited' && raw === '') ? 'on' : ''}`} onClick={() => setRaw('', 'cleared')}>—</button>
-                {field.enumValues.map(v =>
-                  <button key={v} type="button" className={`qe-enum ${raw === v && fieldTouch !== 'cleared' ? 'on' : ''}`} onClick={() => setRaw(v, 'edited')}>{v}</button>)}
-              </div>
-            : <div className="qe-keys">
-                {KEYS.map(k => {
-                  const off = k === ',' && !field.allowDecimal;
-                  return <button key={k} type="button" className={`qe-key ${k === '⌫' ? 'back' : ''} ${off ? 'off' : ''}`}
-                    disabled={off} onClick={() => press(k)}>{k}</button>;
-                })}
-              </div>}
         </div>
       </>}
       </div>
+      {!needGas && field && <div className="qe-pad">
+          {field.kind === 'enum' && field.enumValues
+          ? <div className="qe-enums">
+              <button type="button" className={`qe-enum ${fieldTouch === 'cleared' || (fieldTouch === 'edited' && raw === '') ? 'on' : ''}`} onClick={() => setRaw('', 'cleared')}>—</button>
+              {field.enumValues.map(v =>
+                <button key={v} type="button" className={`qe-enum ${raw === v && fieldTouch !== 'cleared' ? 'on' : ''}`} onClick={() => setRaw(v, 'edited')}>{v}</button>)}
+            </div>
+          : <div className="qe-keys">
+              {KEYS.map(k => {
+                const off = k === ',' && !field.allowDecimal;
+                return <button key={k} type="button" className={`qe-key ${k === '⌫' ? 'back' : ''} ${off ? 'off' : ''}`}
+                  disabled={off} onClick={() => press(k)}>{k}</button>;
+              })}
+            </div>}
+      </div>}
       {!needGas && field && <div className="qe-nav">
         <button type="button" className="btn sec" onClick={clearAndNext}>не измерялось</button>
         <button type="button" className="btn pri" onClick={next}>Далее →</button>
