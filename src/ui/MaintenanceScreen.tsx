@@ -345,13 +345,12 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     <InfusionsSection c={c} onSaved={onSaved} />
     <RegionalSection c={c} onSaved={onSaved} compact phase="maintenance" />
   </div></div>
-  <div className="bar">
-    <button className="btn sec" onClick={() => go(`/case/${c.id}/induction`)}>← К индукции</button>
-    <div style={{ flex: 1 }} />
-    <button className="btn pri" onClick={openQuickEntry}>+ Запись</button>
+  <div className="bar bar-maint">
+    <button className="btn sec bar-side" onClick={() => go(`/case/${c.id}/induction`)}>← Индукция</button>
+    <button className="btn pri bar-main" onClick={openQuickEntry}>+ Запись</button>
     {SHOW_PHOTO_BUTTONS && <button className="btn photo" disabled={!!busy} onClick={() => fileMon.current?.click()}>📷 Монитор</button>}
     {SHOW_PHOTO_BUTTONS && <button className="btn photo" disabled={!!busy} onClick={() => fileNda.current?.click()}>📷 НДА</button>}
-    <button className="btn sec" onClick={() => { if (['header', 'premed', 'induction', 'maintenance'].includes(c.stage)) update({ stage: 'recovery' }); go(`/case/${c.id}/recovery`); }}>Пробуждение →</button>
+    <button className="btn sec bar-side" onClick={() => { if (['header', 'premed', 'induction', 'maintenance'].includes(c.stage)) update({ stage: 'recovery' }); go(`/case/${c.id}/recovery`); }}>Пробуждение →</button>
   </div>
   <input ref={fileMon} type="file" accept="image/*" capture="environment" hidden
     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile('monitor', f); }} />
