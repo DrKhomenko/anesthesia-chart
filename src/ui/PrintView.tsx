@@ -11,6 +11,8 @@ import { formatAnestheticLine, guidanceLabel, liveBlocks, sideLabel } from '../c
 import { BrandPrintLogo } from './brand';
 import { icuSheetPdfLabel } from '../core/icuLink';
 import { useIcuClinical } from '../sync/icuClinicalLoad';
+import { BolusBands } from './BolusUi';
+import { bolusEnd, bolusLabel, bolusReviewHint, bolusStart, bolusTotalMl, bolusesAt, isBolusInfusion, liveBoluses } from '../core/fluids';
 import { diagnosisView, icuLabWhen, type IcuClinical } from '../core/icuClinical';
 
 
@@ -121,14 +123,15 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     {ind.notes?.trim() && <div className="psub">Заметки: {ind.notes}</div>}
     <div className="avoid">
       <h2>Тренды</h2>
-      {series.length ? <TrendChart series={series} /> : <div className="psub">Нет записей показателей</div>}
+      {series.length || liveBoluses(infusions).length ? <TrendChart series={series} boluses={infusions} /> : <div className="psub">Нет записей показателей</div>}
     </div>
     <h2>Показатели (поддержание)</h2>
     {ticks.length === 0 ? <div className="psub">Нет записей</div> :
-      <table><thead><tr><th>Время</th><th>ЧСС</th><th>SpO₂</th><th>EtCO₂</th><th>АД С/Д/Ср</th><th>T</th><th>ЧД</th><th>Режим</th><th>VT</th><th>{gasColumnLabel(ticks, resolveCaseGas({ maintenanceGas: c.maintenanceGas, inductionGas: c.induction?.gas, defaultGas }))}</th></tr></thead><tbody>
+      <table><thead><tr><th>Время</th><th>ЧСС</th><th>SpO₂</th><th>EtCO₂</th><th>АД С/Д/Ср</th><th>T</th><th>ЧД</th><th>Режим</th><th>VT</th><th>Болюс</th><th>{gasColumnLabel(ticks, resolveCaseGas({ maintenanceGas: c.maintenanceGas, inductionGas: c.induction?.gas, defaultGas }))}</th></tr></thead><tbody>
         {ticks.map(t => <tr key={t.id}><td>{tm(t.at)}</td><td className="n">{n(t.hr)}</td><td className="n">{n(t.spo2)}</td><td className="n">{n(t.etco2)}</td>
           <td className="n">{t.sys == null && t.dia == null && t.map == null ? '—' : `${n(t.sys)}/${n(t.dia)}/${n(t.map)}${t.mapManual ? ' вруч.' : ''}`}</td><td className="n">{n(t.tempC ?? t.t2, 1)}</td>
-          <td className="n">{n(t.rr ?? t.rrMeas)}</td><td>{t.ventMode || '—'}</td><td className="n">{n(t.vtInsp)}</td><td className="n">{formatTickGas(t, fmt)}</td></tr>)}
+          <td className="n">{n(t.rr ?? t.rrMeas)}</td><td>{t.ventMode || '—'}</td><td className="n">{n(t.vtInsp)}</td>
+          <td className="pbolus">{bolusesAt(infusions, t.at).map(b => b.solutionName || 'болюс').join(', ')}</td><td className="n">{formatTickGas(t, fmt)}</td></tr>)}
       </tbody></table>}
     <h2>Инфузии</h2>
     {infusions.length === 0 ? <div className="psub">Нет записей</div> :
@@ -137,6 +140,13 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
           const start = startedAtOf(inf);
           const endAt = inf.endedAt ?? c.anesthesiaEndAt ?? null;
           const vol = infusionVolumeMl(inf, endAt ?? new Date());
+          if (isBolusInfusion(inf)) return <tr key={inf.id}>
+            <td>{inf.solutionName || '—'}</td>
+            <td>{start ? tm(start) : '—'}</td>
+            <td>{bolusLabel(inf)}{inf.bolus?.by?.trim() ? ` · ввёл: ${inf.bolus.by.trim()}` : ''}</td>
+            <td>{bolusEnd(inf) ? tm(bolusEnd(inf)!) : '—'}</td>
+            <td className="n">{formatVolumeMl(vol)}</td>
+          </tr>;
           return <tr key={inf.id}>
             <td>{inf.solutionName || '—'}</td>
             <td>{start ? tm(start) : '—'}</td>
@@ -146,6 +156,17 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
           </tr>;
         })}
       </tbody></table>}
+    {infusions.length > 0 && (() => {
+      const endAll = c.anesthesiaEndAt ?? new Date();
+      const vols = infusions.map(i => infusionVolumeMl(i, i.endedAt ?? endAll));
+      const known = vols.filter((v): v is number => v != null);
+      const bt = bolusTotalMl(infusions);
+      const hint = bolusReviewHint(infusions, c.weightKg);
+      return <div className="psub">
+        {known.length > 0 && <>Всего введено: {formatVolumeMl(known.reduce((a, b) => a + b, 0))} мл{liveBoluses(infusions).length ? `, из них болюсами ${formatVolumeMl(bt)} мл` : ''}{known.length < vols.length ? ' (без инфузий в других единицах)' : ''}</>}
+        {hint && <div>{hint}</div>}
+      </div>;
+    })()}
     <h2>Регионарная анестезия</h2>
     {blocks.length === 0 ? <div className="psub">Нет записей</div> :
       <table><thead><tr><th>Время</th><th>Блокада</th><th>Сторона</th><th>Анестетик</th><th>Наведение</th><th>Адъювант</th><th>Примечание</th></tr></thead><tbody>
@@ -189,14 +210,16 @@ const COLORS: Record<string, { c: string; dash?: string }> = {
   sys: { c: '#000', dash: '2 2' }, dia: { c: '#555', dash: '2 2' }, map: { c: '#000' }, temp: { c: '#b35900' },
 };
 
-export function TrendChart({ series }: { series: Series[] }) {
+export function TrendChart({ series, boluses = [] }: { series: Series[]; boluses?: Infusion[] }) {
   const main = series.filter(s => s.key !== 'temp');
   const temp = series.find(s => s.key === 'temp');
-  const all = series.flatMap(s => s.points.map(p => p.t));
-  const t0 = Math.min(...all), t1 = Math.max(...all, t0 + 60_000);
+  const bl = liveBoluses(boluses);
+  const all = [...series.flatMap(s => s.points.map(p => p.t)), ...bl.flatMap(b => [bolusStart(b), bolusEnd(b)].filter(Boolean).map(x => new Date(x!).getTime()))];
+  const t0 = all.length ? Math.min(...all) : 0, t1 = all.length ? Math.max(...all, t0 + 60_000) : 1;
   return <div>
     {main.length > 0 && <Plot series={main} t0={t0} t1={t1} range={niceRange(main.flatMap(s => s.points.map(p => p.v)), 20, true)} h={190} />}
     {temp && <Plot series={[temp]} t0={t0} t1={t1} range={niceRange(temp.points.map(p => p.v), 0.5)} h={80} />}
+    {bl.length > 0 && <div style={{ paddingLeft: `${38 / 720 * 100}%`, paddingRight: `${8 / 720 * 100}%` }}><BolusBands boluses={boluses} t0={t0} t1={t1} light /></div>}
   </div>;
 }
 

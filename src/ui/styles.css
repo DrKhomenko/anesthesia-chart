@@ -687,3 +687,19 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 }
 .qe-nav{margin-top:0}
 .qe-scroll{padding-bottom:0}
+
+/* Болюсы */
+.fluid-hints{margin-top:10px;display:grid;gap:2px;color:var(--mut)}
+.bolus-row{box-shadow:inset 3px 0 0 #64d2ff}
+.bolus-bands{display:grid;gap:4px;margin-top:6px}
+.bolus-band-row{display:grid;gap:1px}
+.bolus-band-track{position:relative;height:8px;background:#1c1c1e;border-radius:4px}
+.bolus-band{position:absolute;top:0;bottom:0;background:#64d2ff;border-radius:4px;opacity:.85}
+.bolus-bands.light .bolus-band-track{background:#eee}
+.bolus-bands.light .bolus-band{background:#5a8fb8}
+.bolus-bands.light .muted{color:#555}
+.bolus-mark{display:inline-block;width:4px;height:16px;border-radius:2px;background:#64d2ff;margin-right:6px;vertical-align:-2px}
+tr.in-bolus td:first-child{box-shadow:inset 3px 0 0 #64d2ff}
+.bolus-strip{margin-top:10px;display:grid;gap:3px}
+.bolus-strip-row{font-size:14px;color:#d1d1d6}
+td.pbolus{font-size:9px}

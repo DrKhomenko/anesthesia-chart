@@ -196,6 +196,8 @@ export interface Infusion extends Syncable {
   segments: InfusionSegment[];
   endedAt?: string | null;
   note?: string;
+  /** Болюс: длительность, кто, прерывание. Сегмент при этом isBolus с объёмом. */
+  bolus?: import('../core/fluids').BolusInfo | null;
 }
 export interface RegionalAnestheticLine {
   name: string;

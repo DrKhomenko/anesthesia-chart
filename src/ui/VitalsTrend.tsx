@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { buildSeries, niceRange, type Series, type SeriesKey, type TickLike } from '../core/report';
 import { fmt, fmtTime } from '../core/logic';
+import type { Infusion } from '../db/db';
+import { BolusBands } from './BolusUi';
+import { bolusEnd, bolusLabel, bolusStart, bolusesAt, liveBoluses } from '../core/fluids';
 
 // Без красного: серии различаются цветом и штрихом.
 export const TREND_STYLE: Record<SeriesKey, { c: string; dash?: string }> = {
@@ -49,19 +52,22 @@ function Plot({ series, t0, t1, range, h, W, showTime }: { series: Series[]; t0:
   </svg>;
 }
 
-export function TrendChartDark({ ticks }: { ticks: TickLike[] }) {
+export function TrendChartDark({ ticks, boluses = [] }: { ticks: TickLike[]; boluses?: Infusion[] }) {
   const { ref, w } = useWidth<HTMLDivElement>();
   const series = buildSeries(ticks);
   const main = series.filter(s => s.key !== 'temp');
   const temp = series.find(s => s.key === 'temp');
-  const all = series.flatMap(s => s.points.map(p => p.t));
+  const bl = liveBoluses(boluses);
+  const all = [...series.flatMap(s => s.points.map(p => p.t)), ...bl.flatMap(b => [bolusStart(b), bolusEnd(b)].filter(Boolean).map(x => new Date(x!).getTime()))];
   const t0 = all.length ? Math.min(...all) : 0, t1 = all.length ? Math.max(...all, t0 + 60_000) : 1;
+  const bands = bl.length > 0 && <div style={{ paddingLeft: 40, paddingRight: 10 }}><BolusBands boluses={boluses} t0={t0} t1={t1} /></div>;
   const big = w >= 700;
   return <div ref={ref} style={{ width: '100%' }}>
-    {series.length === 0 && <div className="note">Пока нет записей показателей.</div>}
+    {series.length === 0 && bl.length === 0 && <div className="note">Пока нет записей показателей.</div>}
     {main.length > 0 && <Plot series={main} t0={t0} t1={t1} W={w} range={niceRange(main.flatMap(s => s.points.map(p => p.v)), 20, true)} h={big ? 300 : 210} showTime={!temp} />}
     {temp && <><div className="muted small" style={{ margin: '6px 0 0' }}>T, °C</div>
       <Plot series={[temp]} t0={t0} t1={t1} W={w} range={niceRange(temp.points.map(p => p.v), 0.5)} h={big ? 130 : 90} showTime /></>}
+    {bands}
     {series.length > 0 && <div className="trend-legend">{series.map(s => <span key={s.key} style={{ color: TREND_STYLE[s.key].c }}>
       <i style={{ borderTopStyle: TREND_STYLE[s.key].dash ? 'dashed' : 'solid' }} />{s.label}</span>)}</div>}
   </div>;
@@ -72,7 +78,7 @@ type View = 'table' | 'chart';
 const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'chart' ? 'chart' : 'table'; } catch { return 'table'; } };
 
 /** Карточка «Показания» с переключателем «Таблица · График». */
-export function VitalsCard({ ticks, count, right, children, empty }: { ticks: TickLike[]; count: number; right?: ReactNode; children: ReactNode; empty?: ReactNode }) {
+export function VitalsCard({ ticks, count, right, children, empty, boluses = [] }: { ticks: TickLike[]; count: number; right?: ReactNode; children: ReactNode; empty?: ReactNode; boluses?: Infusion[] }) {
   const [view, setView] = useState<View>(readView);
   const pick = (v: View) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ } };
   return <section className="card">
@@ -84,6 +90,16 @@ export function VitalsCard({ ticks, count, right, children, empty }: { ticks: Ti
         </span>}
         {right ?? <span>{count ? count + ' запис.' : 'пока пусто'}</span>}
       </span></div>
-    {count === 0 ? empty : view === 'chart' ? <TrendChartDark ticks={ticks} /> : children}
+    {count === 0 ? empty : view === 'chart' ? <TrendChartDark ticks={ticks} boluses={boluses} /> : <>{children}{liveBoluses(boluses).length > 0 && <BolusTableStrip ticks={ticks} boluses={boluses} />}</>}
   </section>;
+}
+
+/** Таблица: полоса болюсов — у строк, записанных во время болюса, отметка слева от времени. */
+function BolusTableStrip({ ticks, boluses }: { ticks: TickLike[]; boluses: Infusion[] }) {
+  const rows = ticks.map(t => ({ at: (t as { at: string }).at, b: bolusesAt(boluses, (t as { at: string }).at) })).filter(r => r.b.length);
+  return <div className="bolus-strip">
+    <div className="muted small">Болюсы</div>
+    {liveBoluses(boluses).map(b => <div key={b.id} className="bolus-strip-row"><i className="bolus-mark" />{bolusLabel(b)}</div>)}
+    {rows.length > 0 && <div className="muted small">Во время болюса записаны: {rows.map(r => fmtTime(new Date(r.at))).join(', ')}</div>}
+  </div>;
 }

@@ -22,6 +22,8 @@ import { InfusionsSection } from './InfusionsSection';
 import { RegionalSection } from './RegionalSection';
 import { PhaseDrugs } from './PhaseDrugs';
 import { VitalsCard } from './VitalsTrend';
+import { liveInfusions } from '../core/infusions';
+import { bolusesAt, isBolusInfusion } from '../core/fluids';
 
 /** Кнопки «📷 Монитор» и «📷 НДА»: пока скрыты (распознавание снимков работает плохо). Код распознавания оставлен — вернуть флагом. */
 export const SHOW_PHOTO_BUTTONS = false;
@@ -51,6 +53,8 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
   }, [id]) ?? [];
   const devices = useLiveQuery(() => db.devices.filter(d => !d.deletedAt && d.isActive).toArray(), []) ?? [];
   const clinic = useLiveQuery(() => db.clinicSettings.get(CLINIC_SETTINGS_ID), []);
+  const infusionsAll = useLiveQuery(async () => liveInfusions(await db.infusions.where('caseId').equals(id).toArray()), [id]) ?? [];
+  const boluses = infusionsAll.filter(r => isBolusInfusion(r));
   const formulary = useLiveQuery(() => db.drugs.filter(d => !d.deletedAt && d.isActive).toArray(), []) ?? [];
   const formularyRefs = formulary.map(d => ({ id: d.id, name: d.name, genericName: d.genericName }));
   const formularyConc = formulary.map(d => ({ id: d.id, name: d.name, defaultConcentration: d.defaultConcentration, concentrationUnit: d.concentrationUnit }));
@@ -291,14 +295,14 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     <ReminderBar c={c} ticks={ticks} onAddEntry={openQuickEntry} />
     {banner && <div className="warn">{banner}</div>}
     {busy && <div className="note">Распознаю снимок {busy === 'monitor' ? 'монитора' : 'НДА'}…</div>}
-    <VitalsCard ticks={ticks} count={ticks.length}
+    <VitalsCard ticks={ticks} count={ticks.length} boluses={boluses}
       empty={<div className="note">{SHOW_PHOTO_BUTTONS ? 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры. Можно снять монитор или НДА — цифры всё равно нужно подтвердить.' : 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры.'} Sevo и Iso вводятся вручную: модуля газов нет.</div>}>
       <div className="vtable-wrap"><table className="vtable">
         <thead><tr><th>Время</th>{cols.map(col => <th key={col.key}>{col.label}</th>)}</tr></thead>
-        <tbody>{ticks.map(t => <tr key={t.id} className={t.id === selected?.id ? 'on' : ''} onClick={() => setSelId(t.id)}>
-          <td className="l">{fmtTime(new Date(t.at))}</td>
+        <tbody>{ticks.map(t => { const inBolus = bolusesAt(boluses, t.at); return <tr key={t.id} className={`${t.id === selected?.id ? 'on' : ''} ${inBolus.length ? 'in-bolus' : ''}`} onClick={() => setSelId(t.id)}>
+          <td className="l">{inBolus.length > 0 && <i className="bolus-mark" title="болюс" />}{fmtTime(new Date(t.at))}</td>
           {cols.map(col => <td key={col.key}>{col.get(t)}</td>)}
-        </tr>)}</tbody>
+        </tr>; })}</tbody>
       </table></div>
     </VitalsCard>
     {selected && <section className="card">

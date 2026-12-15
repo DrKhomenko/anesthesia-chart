@@ -88,7 +88,7 @@ export function currentRateLabel(inf: { segments?: InfusionSegment[] | null }, a
 }
 
 /** Объём в мл — только отрезки в мл/ч и болюсы с объёмом. Иначе null (не выдумываем перевод единиц). */
-export function infusionVolumeMl(inf: { segments?: InfusionSegment[] | null; endedAt?: string | null }, end: Date | string): number | null {
+export function infusionVolumeMl(inf: { segments?: InfusionSegment[] | null; endedAt?: string | null; bolus?: { interrupted?: boolean; actualMl?: string | null } | null }, end: Date | string): number | null {
   const until = typeof end === 'string' ? new Date(end) : end;
   const stop = inf.endedAt ? new Date(Math.min(until.getTime(), new Date(inf.endedAt).getTime())) : until;
   const segs = sortedSegments(inf);
@@ -103,6 +103,9 @@ export function infusionVolumeMl(inf: { segments?: InfusionSegment[] | null; end
     isBolus: !!s.isBolus,
     bolusVolumeMl: s.bolusVolumeMl != null && s.bolusVolumeMl !== '' ? parseNum(s.bolusVolumeMl) : null,
   }));
+  // Прерванный болюс: в сумму идёт фактически введённый объём.
+  const act = inf.bolus?.interrupted && inf.bolus.actualMl != null && inf.bolus.actualMl !== '' ? parseNum(inf.bolus.actualMl) : NaN;
+  if (Number.isFinite(act)) for (const m of mapped) if (m.isBolus) { m.bolusVolumeMl = act; break; }
   return infusionTotalMl(mapped, stop);
 }
 

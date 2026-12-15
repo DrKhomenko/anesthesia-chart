@@ -13,6 +13,8 @@ import {
 import { TimePicker, Field } from './pickers';
 import type { SaveState } from './App';
 import { Overlay } from './overlay';
+import { BolusHints, BolusRow, BolusSheet, BolusStopSheet } from './BolusUi';
+import { bolusReviewHint, bolusTotalMl, isBolusInfusion } from '../core/fluids';
 
 export function InfusionsSection({ c, onSaved, compact }: { c: CaseRec; onSaved: (s: SaveState) => void; compact?: boolean }) {
   const rows = useLiveQuery(async () => {
@@ -25,6 +27,11 @@ export function InfusionsSection({ c, onSaved, compact }: { c: CaseRec; onSaved:
   const [edit, setEdit] = useState<'new' | Infusion | null>(null);
   const [rateOf, setRateOf] = useState<Infusion | null>(null);
   const [stopOf, setStopOf] = useState<Infusion | null>(null);
+  const [bolusEdit, setBolusEdit] = useState<'new' | Infusion | null>(null);
+  const [bolusStop, setBolusStop] = useState<Infusion | null>(null);
+  const cont = rows.filter(r => !isBolusInfusion(r));
+  const boluses = rows.filter(r => isBolusInfusion(r)).sort((a, b) => (startedAtOf(a) ?? '').localeCompare(startedAtOf(b) ?? ''));
+  const review = bolusReviewHint(rows, c.weightKg);
   const persist = async (row: Infusion, reason?: string) => {
     onSaved('saving');
     await saveWithAudit(db.infusions, 'Infusion', row, { caseId: c.id, reason: reason ?? null });
@@ -35,10 +42,13 @@ export function InfusionsSection({ c, onSaved, compact }: { c: CaseRec; onSaved:
   return <>
     <section className="card">
       <div className="h">Инфузии
-        <button type="button" className="link" onClick={() => setEdit('new')}>+ Инфузия</button></div>
+        <span className="r" style={{ display: 'inline-flex', gap: 14 }}>
+          <button type="button" className="link" onClick={() => setBolusEdit('new')}>+ Болюс</button>
+          <button type="button" className="link" onClick={() => setEdit('new')}>+ Инфузия</button>
+        </span></div>
       {rows.length === 0 && <div className="muted small">Раствор или препарат, скорость, время начала и окончания. Единицы скорости задаются в Настройках, дозы не подставляются.</div>}
       <div className="g" style={{ gap: 8 }}>
-        {rows.map(inf => {
+        {cont.map(inf => {
           const running = isInfusionRunning(inf);
           const start = startedAtOf(inf);
           const vol = infusionVolumeMl(inf, end);
@@ -67,8 +77,28 @@ export function InfusionsSection({ c, onSaved, compact }: { c: CaseRec; onSaved:
             </div>
           </div>;
         })}
+        {boluses.map(inf => <BolusRow key={inf.id} inf={inf} c={c}
+          onEdit={() => setBolusEdit(inf)}
+          onStopEarly={() => setBolusStop(inf)}
+          onDelete={() => {
+            if (confirm(`Убрать болюс «${inf.solutionName}» из карты?`)) {
+              onSaved('saving');
+              void softDelete(db.infusions, 'Infusion', inf.id).then(() => onSaved('saved'));
+            }
+          }} />)}
       </div>
+      {rows.length > 0 && (() => {
+        const vols = rows.map(i => infusionVolumeMl(i, i.endedAt ?? end));
+        const known = vols.filter((v): v is number => v != null);
+        return known.length ? <div className="muted small" style={{ marginTop: 10 }}>Всего введено: {formatVolumeMl(known.reduce((x, y) => x + y, 0))} мл{boluses.length ? ` · болюсами ${formatVolumeMl(bolusTotalMl(rows))} мл` : ''}</div> : null;
+      })()}
+      <BolusHints c={c} review={review} />
     </section>
+    {bolusEdit && <BolusSheet key={bolusEdit === 'new' ? 'bnew' : bolusEdit.id} c={c} draft={bolusEdit === 'new' ? null : bolusEdit}
+      defaultLine={nextInfusionLine(rows)} onCancel={() => setBolusEdit(null)}
+      onSave={async row => { await persist(row, bolusEdit === 'new' ? 'новый болюс' : 'правка болюса'); setBolusEdit(null); }} />}
+    {bolusStop && <BolusStopSheet inf={bolusStop} onCancel={() => setBolusStop(null)}
+      onSave={async row => { await persist(row, 'болюс остановлен раньше'); setBolusStop(null); }} />}
     {edit && <InfusionSheet
       key={edit === 'new' ? 'new' : edit.id}
       caseId={c.id}
