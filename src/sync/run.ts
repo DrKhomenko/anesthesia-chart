@@ -67,7 +67,7 @@ export async function syncSignOut(): Promise<void> {
   emit();
 }
 
-async function ensureSession(st: LocalSettings): Promise<void> {
+export async function ensureSession(st: LocalSettings): Promise<void> {
   if (!session || session.expiresAt - Date.now() < 60_000) {
     try { session = await transport.refresh(st.syncUrl!, st.syncRefreshToken!); }
     catch (e) { throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e); }
@@ -142,4 +142,15 @@ export function runSync(opts: RunSyncOpts = {}): Promise<SyncResult | null> {
   running = p;
   emit();
   return p;
+}
+
+/** Для уведомлений: адрес сервера и свежий токен входа. token = null — синхронизация не настроена или вход не удался. */
+export async function syncAuthForPush(): Promise<{ url: string; token: string | null; reason: string }> {
+  const st = await migrateSyncSettings();
+  const url = st.syncUrl?.trim() || DEFAULT_ICU_URL;
+  if (!st.syncEnabled || !st.syncRefreshToken?.trim()) return { url, token: null, reason: 'Сначала войдите на сервер клиники: Настройки → Синхронизация' };
+  try {
+    await ensureSession(st);
+    return session?.accessToken ? { url, token: session.accessToken, reason: '' } : { url, token: null, reason: 'Не удалось войти на сервер клиники' };
+  } catch { return { url, token: null, reason: 'Не удалось войти на сервер клиники — проверьте сеть и вход в синхронизации' }; }
 }

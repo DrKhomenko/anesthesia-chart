@@ -1,3 +1,4 @@
+import { PushSection } from './PushSection';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, addBreed, addDrugToFormulary, CLINIC_SETTINGS_ID, type Drug, type RouteRu, type ThresholdRec, type WeightRuleRec, type ExamLabLimitRec, type Breed } from '../db/db';
@@ -161,6 +162,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   <EquipmentSection onSaved={fn => void save(fn)} />
   <RecognitionSection onSaved={fn => void save(fn)} />
   <SyncSection />
+  <PushSection />
   <BrandAbout />
   </div>
   <div className="bar"><span className="muted">Изменения сохраняются сразу и попадают в историю правок</span><div style={{ flex: 1 }} /><button className="btn sec" onClick={() => go('/')}>Готово</button></div></>;
