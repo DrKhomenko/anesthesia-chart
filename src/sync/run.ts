@@ -75,6 +75,11 @@ async function ensureSession(st: LocalSettings): Promise<void> {
   }
 }
 
+/** Действующий токен для чтения данных ОРИТ (диагноз и анализы связанного листа). null — войти не удалось. */
+export async function ensureSessionForRead(st: LocalSettings): Promise<string | null> {
+  try { await ensureSession(st); return session?.accessToken ?? null; } catch { return null; }
+}
+
 /** Связь с листом ОРИТ: отправить в ОРИТ отмеченное время анестезии. Сбой не ломает синхронизацию карты — причина видна на экране карты, данные ждут. */
 let icuErr: string | null = null;
 export const icuBridgeError = () => icuErr;

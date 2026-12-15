@@ -617,3 +617,27 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
   .qe-sheet .shtitle{grid-template-columns:minmax(0,1fr) auto}
   .qe-done{grid-column:2;grid-row:2}
 }
+
+/* Компактная связь с ОРИТ в шапке пациента */
+.icu-mini{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;margin-top:3px;padding:1px 8px;border-radius:8px;background:var(--field);color:#c7c7cc;font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap;line-height:18px}
+.icu-mini b{color:var(--green);font-weight:700}
+.icu-mini.wait{color:var(--mut)}
+.icu-mini-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.icu-mini-send{font-size:12px;color:var(--mut);text-decoration:underline}
+/* Данные из ОРИТ */
+.icu-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;background:var(--field);color:var(--mut);font-size:11px;font-weight:600;letter-spacing:.2px;text-transform:none;vertical-align:middle}
+.icu-ro-v{font-size:20px;font-weight:600;white-space:pre-wrap}
+.icu-lab{margin-top:10px}
+.icu-lab-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:6px}
+.icu-lab-item{background:var(--field);border-radius:10px;padding:6px 10px;display:flex;flex-direction:column;min-width:0}
+.icu-lab-item b{font-size:20px;font-weight:600}
+.icu-lab-item small{font-size:12px;color:var(--mut);font-weight:500}
+.icu-lab-text{font-size:17px;margin-top:4px}
+/* График показателей в приложении */
+.vt-toggle{display:inline-flex;background:var(--field);border-radius:10px;padding:3px;gap:2px}
+.vt-toggle button{height:32px;padding:0 12px;border-radius:8px;color:var(--mut);font-size:14px;font-weight:600}
+.vt-toggle button.on{background:#3a3a3c;color:#fff}
+.trend-dark{width:100%;display:block}
+.trend-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
+.trend-legend span{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:#d1d1d6;font-weight:600}
+.trend-legend i{display:inline-block;width:18px;height:0;border-top:3px solid currentColor}

@@ -21,6 +21,10 @@ import { ReminderBar } from './ReminderBar';
 import { InfusionsSection } from './InfusionsSection';
 import { RegionalSection } from './RegionalSection';
 import { PhaseDrugs } from './PhaseDrugs';
+import { VitalsCard } from './VitalsTrend';
+
+/** Кнопки «📷 Монитор» и «📷 НДА»: пока скрыты (распознавание снимков работает плохо). Код распознавания оставлен — вернуть флагом. */
+export const SHOW_PHOTO_BUTTONS = false;
 
 
 const BASE_COLS: { key: string; label: string; get: (t: VitalTick) => string }[] = [
@@ -287,18 +291,16 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     <ReminderBar c={c} ticks={ticks} onAddEntry={openQuickEntry} />
     {banner && <div className="warn">{banner}</div>}
     {busy && <div className="note">Распознаю снимок {busy === 'monitor' ? 'монитора' : 'НДА'}…</div>}
-    <section className="card">
-      <div className="h">Показания
-        <span className="r">{ticks.length ? `${ticks.length} запис.` : 'пока пусто'}</span></div>
-      {ticks.length === 0 && <div className="note">Нажмите «+ Запись», чтобы ввести минуту с клавиатуры. Можно снять монитор или НДА — цифры всё равно нужно подтвердить. Sevo и Iso вводятся вручную: модуля газов нет.</div>}
-      {ticks.length > 0 && <div className="vtable-wrap"><table className="vtable">
+    <VitalsCard ticks={ticks} count={ticks.length}
+      empty={<div className="note">{SHOW_PHOTO_BUTTONS ? 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры. Можно снять монитор или НДА — цифры всё равно нужно подтвердить.' : 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры.'} Sevo и Iso вводятся вручную: модуля газов нет.</div>}>
+      <div className="vtable-wrap"><table className="vtable">
         <thead><tr><th>Время</th>{cols.map(col => <th key={col.key}>{col.label}</th>)}</tr></thead>
         <tbody>{ticks.map(t => <tr key={t.id} className={t.id === selected?.id ? 'on' : ''} onClick={() => setSelId(t.id)}>
           <td className="l">{fmtTime(new Date(t.at))}</td>
           {cols.map(col => <td key={col.key}>{col.get(t)}</td>)}
         </tr>)}</tbody>
-      </table></div>}
-    </section>
+      </table></div>
+    </VitalsCard>
     {selected && <section className="card">
       <div className="h">Минута
         <TimePicker label="Время" value={selected.at} onChange={iso => {
@@ -311,7 +313,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
         }} />
       </div>
       <div className="bv8" style={{ marginBottom: 14 }}>
-        <div className="field"><span className="fl">ЧСС</span><b className="mins" style={{ color: 'var(--red)' }}>{n(selected.hr)}</b></div>
+        <div className="field"><span className="fl">ЧСС</span><b className="mins">{n(selected.hr)}</b></div>
         <div className="field"><span className="fl">SpO₂</span><b className="mins">{n(selected.spo2)}</b></div>
         <div className="field"><span className="fl">EtCO₂</span><b className="mins">{n(selected.etco2)}</b></div>
         <div className="field"><span className="fl">T, °C</span><b className="mins">{n(selected.tempC ?? selected.t2, 1)}</b></div>
@@ -347,8 +349,8 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     <button className="btn sec" onClick={() => go(`/case/${c.id}/induction`)}>← К индукции</button>
     <div style={{ flex: 1 }} />
     <button className="btn pri" onClick={openQuickEntry}>+ Запись</button>
-    <button className="btn photo" disabled={!!busy} onClick={() => fileMon.current?.click()}>📷 Монитор</button>
-    <button className="btn photo" disabled={!!busy} onClick={() => fileNda.current?.click()}>📷 НДА</button>
+    {SHOW_PHOTO_BUTTONS && <button className="btn photo" disabled={!!busy} onClick={() => fileMon.current?.click()}>📷 Монитор</button>}
+    {SHOW_PHOTO_BUTTONS && <button className="btn photo" disabled={!!busy} onClick={() => fileNda.current?.click()}>📷 НДА</button>}
     <button className="btn sec" onClick={() => { if (['header', 'premed', 'induction', 'maintenance'].includes(c.stage)) update({ stage: 'recovery' }); go(`/case/${c.id}/recovery`); }}>Пробуждение →</button>
   </div>
   <input ref={fileMon} type="file" accept="image/*" capture="environment" hidden

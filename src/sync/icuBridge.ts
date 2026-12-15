@@ -48,3 +48,20 @@ export async function fetchIcuPlans(ops: BridgeOps, database: ChartDB = defaultD
   for (const r of rows) { const p = planFromRow(r); if (p && !cx.has(p.linkId) && !used.has(p.linkId) && !byLink.has(p.linkId)) byLink.set(p.linkId, p); }
   return [...byLink.values()].sort((a, b) => b.at.localeCompare(a.at));
 }
+
+/**
+ * Все строки ОРИТ с сервера (только чтение), страницами по курсору. Нужны сутки листа (days) и анализы (events kind:'lab'),
+ * которые могли быть записаны задолго до запроса, поэтому читаем с начала. limitRows — защита от бесконечного цикла.
+ */
+export async function pullAllIcuRows(ops: BridgeOps, maxPages = 200): Promise<IcuServerRow[]> {
+  let since = ''; let after: string | null = null;
+  const rows: IcuServerRow[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const got = await ops.pull(since, after, 1000);
+    rows.push(...got.filter(r => r.tbl === 'days' || r.tbl === 'events'));
+    const last = got[got.length - 1] as (IcuServerRow & { server_updated_at?: string }) | undefined;
+    if (got.length < 1000 || !last?.server_updated_at) break;
+    since = last.server_updated_at; after = last.id;
+  }
+  return rows;
+}

@@ -75,7 +75,7 @@ export function App() {
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => requestTimerStart({ type: 'free' })} aria-label="Таймер">⏱</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => setDictating(true)} aria-label="Надиктовать">🎙 Надиктовать</button>}
       {route.v === 'list' && <BrandMark />}
-      <div className="pt"><b>{title}</b><span>{sub}</span></div>
+      <div className="pt"><b>{title}</b><span>{sub}</span>{route.v === 'case' && cur && <IcuLinkBadge c={cur} />}</div>
       {route.v === 'case' ? <nav className="steps">{STAGES.map((s, i) =>
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
         : <div style={{ marginLeft: 'auto' }} />}
@@ -84,7 +84,6 @@ export function App() {
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
     </div>
-    {route.v === 'case' && cur && <IcuLinkBadge c={cur} />}
     {route.v === 'case' && cur && <TimerBar c={cur} onSaved={setSave} />}
     {route.v === 'case' && cur && dictating && <DictationSheet c={cur} onClose={() => setDictating(false)} onSaved={setSave} />}
     {route.v === 'list' && <CaseList />}

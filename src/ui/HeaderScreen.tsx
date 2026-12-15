@@ -4,9 +4,13 @@ import { applyBpChange, checkWeight, checkLimit, fmt, parseNum, type Species, ty
 import { useCaseDraft } from './useCase';
 import { go, type SaveState } from './App';
 import { CatalogPick, LimitedField, TimePicker, Field } from './pickers';
+import { useIcuClinical } from '../sync/icuClinicalLoad';
+import { DiagnosisBlock, IcuLabsBlock, preopLabsEmpty } from './IcuClinicalUi';
+import { hasIcuLabs } from '../core/icuClinical';
 
 export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveState) => void }) {
   const { c, update, flush } = useCaseDraft(id, onSaved);
+  const icu = useIcuClinical(c);
   const limits = useLiveQuery(() => db.weightRules.toArray(), []) ?? [];
   const breeds = useLiveQuery(() => db.breeds.filter(b => !b.deletedAt && b.isActive).toArray(), []) ?? [];
   const examLimits = (useLiveQuery(() => db.examLabLimits.toArray(), []) ?? []) as ExamLabLimit[];
@@ -68,8 +72,7 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
         {wc.state === 'invalid' && <div className="warn" style={{ marginTop: 12 }}>{wc.message}</div>}
         {wc.state === 'not-configured' && <div className="note" style={{ marginTop: 12 }}>Рамки веса для этого вида не настроены, поэтому проверка опечаток не делается. <button className="link" onClick={() => go('/settings')}>Настроить</button></div>}
       </section>
-      <section className="card"><div className="h">Диагноз и операция</div><div className="g">
-        <Field label="Диагноз" value={c.diagnosis} onChange={u('diagnosis')} /><Field label="Операция" value={c.operation} onChange={u('operation')} /></div></section>
+      <DiagnosisBlock c={c} icu={icu} onDiagnosis={u('diagnosis')} onOperation={u('operation')} />
       <section className="card"><div className="h">Аллергии и особенности</div>
         <Field label="Аллергии, особенности" value={c.allergiesNotes} onChange={u('allergiesNotes')} placeholder="Не выявлено" /></section>
       <section className="card"><div className="h">Бригада</div><div className="g g2">
@@ -94,7 +97,8 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
           <div>{L('МАД', 'map', c.baselineVitals.map ?? '', v => setBp('map', v))}
             <div className="muted small">{c.baselineVitals.mapManual ? 'вручную' : (c.baselineVitals.sys && c.baselineVitals.dia ? 'считается из САД и ДАД' : '')}</div></div>
         </div></section>
-      <section className="card"><div className="h">Анализы перед операцией
+      <IcuLabsBlock icu={icu} />
+      {!(c.icuLink && hasIcuLabs(icu) && preopLabsEmpty(c)) && <section className="card"><div className="h">Анализы перед операцией
         <TimePicker label="" value={c.preopLabs.takenAt} onChange={iso => update({ preopLabs: { ...c.preopLabs, takenAt: iso } })} /></div>
         <div className="g g4">
           {L('Ht (НСТ), %', 'hctPct', c.preopLabs.hctPct ?? '', lab('hctPct'))}
@@ -111,7 +115,7 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
           {L('Лейкоциты, ×10⁹/л', 'wbcE9L', c.preopLabs.wbcE9L ?? '', lab('wbcE9L'))}
         </div>
         <div className="muted small" style={{ marginTop: 8 }}>Вне заданных лимитов поле подсвечивается. Если лимит не задан — «не настроено». Значения назначает клиника в «Настройках».</div>
-      </section>
+      </section>}
       <section className="card"><div className="h">Препараты за последние 24 ч
         <button className="link" onClick={() => update({ meds24h: [...c.meds24h, { id: uuid(), text: '' }], meds24hNone: false })}>+ Добавить</button></div>
         <div className="g" style={{ gap: 8 }}>

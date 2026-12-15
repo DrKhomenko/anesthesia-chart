@@ -82,7 +82,7 @@ export function IcuInbox() {
   </section>;
 }
 
-/** Строка состояния связи в шапке карты: куда привязана и ушло ли время в ОРИТ; без связи ничего не показывает. */
+/** Маленькая приписка связи с ОРИТ в шапке пациента: «ОРИТ ✓». Нажатие открывает ОРИТ. Подробности — в подсказке. Без связи ничего не показывает. */
 export function IcuLinkBadge({ c }: { c: CaseRec }) {
   const [, force] = useState(0);
   useEffect(() => onSyncChange(() => force(x => x + 1)), []);
@@ -92,11 +92,10 @@ export function IcuLinkBadge({ c }: { c: CaseRec }) {
   const status = !hasTimes(c) ? 'время начала и конца уйдёт в лист ОРИТ, когда вы его отметите'
     : !pending ? `в листе ОРИТ: ${c.anesthesiaStartAt ? 'с ' + hm(c.anesthesiaStartAt) : ''}${c.anesthesiaEndAt ? ' до ' + hm(c.anesthesiaEndAt) : ' · идёт'} ✓`
     : cfg ? (err ? `не отправлено в ОРИТ: ${err}` : 'ждёт отправки в ОРИТ (уйдёт при ближайшей синхронизации)') : 'не отправлено: синхронизация выключена — нажмите «Передать в ОРИТ вручную»';
-  return <section className="card" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 18px' }}>
-    <b>Связана с листом ОРИТ</b>
-    <span className="muted">{c.icuLink.code ? `код ${c.icuLink.code} · ` : ''}лист за {c.icuLink.dayDate.split('-').reverse().join('.')}</span>
-    <span className={pending && hasTimes(c) ? '' : 'muted'} style={{ color: pending && hasTimes(c) ? 'var(--orange)' : undefined, marginLeft: 'auto' }}>{status}</span>
-    {hasTimes(c) && pending && <a className="btn sm sec" href={returnUrl(icuBaseOf(document.baseURI), c, c.icuLink)}>Передать в ОРИТ вручную</a>}
-    <a className="btn sm ghost" href={icuBaseOf(document.baseURI)}>Открыть ОРИТ</a>
-  </section>;
+  const mark = !hasTimes(c) ? '' : !pending ? '✓' : '';
+  const title = 'Связана с листом ОРИТ' + (c.icuLink.code ? ' · код ' + c.icuLink.code : '') + ' · лист за ' + c.icuLink.dayDate.split('-').reverse().join('.') + ' · ' + status;
+  return <span className="icu-mini-row">
+    <a className={'icu-mini' + (mark ? '' : ' wait')} href={icuBaseOf(document.baseURI)} title={title} aria-label={title}>ОРИТ {mark ? <b>✓</b> : pending && hasTimes(c) ? '· ждёт' : null}</a>
+    {hasTimes(c) && pending && !cfg && <a className="icu-mini-send" href={returnUrl(icuBaseOf(document.baseURI), c, c.icuLink)}>Передать в ОРИТ вручную</a>}
+  </span>;
 }

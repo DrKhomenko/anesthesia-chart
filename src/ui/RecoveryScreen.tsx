@@ -15,6 +15,7 @@ import { QuickEntrySheet, type QuickEntryState } from './QuickEntrySheet';
 import { ReminderBar } from './ReminderBar';
 import { InfusionsSection } from './InfusionsSection';
 import { RegionalSection } from './RegionalSection';
+import { TrendChartDark } from './VitalsTrend';
 
 export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveState) => void }) {
   const { c, update, flush } = useCaseDraft(id, onSaved);
@@ -63,6 +64,7 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
 
   return <><div className="main">
     <ReminderBar c={c} ticks={ticks} onAddEntry={openQuickEntry} />
+    {ticks.length > 0 && <RecoveryTrend ticks={ticks} />}
     <div className="cols cols-eq">
     <div className="g">
       <section className="card">
@@ -126,4 +128,13 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
   {quick && <QuickEntrySheet state={quick} onCancel={() => setQuick(null)} onConfirm={(p, at) => void saveQuickEntry(p, at)}
     onGasChange={g => { update({ maintenanceGas: g }); setQuick(s => s ? { ...s, gas: g } : s); }} />}
   </>;
+}
+
+/** График показателей на пробуждении: свёрнут по умолчанию, чтобы не мешать заполнению. */
+function RecoveryTrend({ ticks }: { ticks: VitalTick[] }) {
+  const [open, setOpen] = useState(false);
+  return <section className="card" style={{ marginBottom: 14 }}>
+    <div className="h" style={{ marginBottom: open ? undefined : 0 }}>График показателей<span className="r"><button type="button" className="btn sm sec" onClick={() => setOpen(o => !o)}>{open ? 'Свернуть' : 'Показать'}</button></span></div>
+    {open && <TrendChartDark ticks={ticks} />}
+  </section>;
 }

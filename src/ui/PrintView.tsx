@@ -10,6 +10,8 @@ import { formatVolumeMl, infusionChangesText, infusionVolumeMl, liveInfusions, s
 import { formatAnestheticLine, guidanceLabel, liveBlocks, sideLabel } from '../core/regional';
 import { BrandPrintLogo } from './brand';
 import { icuSheetPdfLabel } from '../core/icuLink';
+import { useIcuClinical } from '../sync/icuClinicalLoad';
+import { diagnosisView, icuLabWhen, type IcuClinical } from '../core/icuClinical';
 
 
 const PHASE_RU: Record<string, string> = { premed: 'Премедикация', induction: 'Индукция', maintenance: 'Поддержание', recovery: 'Пробуждение', cpr: 'СЛР' };
@@ -29,6 +31,7 @@ export function PrintView({ id }: { id: string }) {
     const blocks = liveBlocks(await db.regionalBlocks.where('caseId').equals(id).toArray());
     return { c, admins, ticks, clinic, infusions, blocks };
   }, [id]);
+  const icu = useIcuClinical(data?.c ?? null);
   if (!data) return <div className="pdoc">Загрузка…</div>;
   if (!data.c) return <div className="pdoc">Карта не найдена. <button onClick={() => go('/')}>К списку</button></div>;
   return <div className="pdoc">
@@ -38,11 +41,11 @@ export function PrintView({ id }: { id: string }) {
       <button className="btn pri" onClick={() => window.print()}>Сохранить PDF / Печать</button>
       <span className="pdoc-hint">На iPad/iPhone: «Печать» → жест «развести двумя пальцами» на превью или «Поделиться» → «Сохранить в Файлы». Работает без интернета.</span>
     </div>
-    <ChartDoc c={data.c} admins={data.admins} ticks={data.ticks} infusions={data.infusions} blocks={data.blocks} clinicName={data.clinic?.clinicName?.trim() || DEFAULT_CLINIC_NAME} scale={recoveryScaleOf(data.clinic)} defaultGas={defaultGasOf(data.clinic)} />
+    <ChartDoc c={data.c} admins={data.admins} ticks={data.ticks} infusions={data.infusions} blocks={data.blocks} clinicName={data.clinic?.clinicName?.trim() || DEFAULT_CLINIC_NAME} scale={recoveryScaleOf(data.clinic)} defaultGas={defaultGasOf(data.clinic)} icu={icu} />
   </div>;
 }
 
-export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinicName, scale, defaultGas }: { c: CaseRec; admins: DrugAdmin[]; ticks: VitalTick[]; infusions?: Infusion[]; blocks?: RegionalBlock[]; clinicName: string; scale: string[]; defaultGas?: ReturnType<typeof defaultGasOf> }) {
+export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinicName, scale, defaultGas, icu = null }: { c: CaseRec; admins: DrugAdmin[]; ticks: VitalTick[]; infusions?: Infusion[]; blocks?: RegionalBlock[]; clinicName: string; scale: string[]; defaultGas?: ReturnType<typeof defaultGasOf>; icu?: IcuClinical | null }) {
   const tl = computeTimeline({ ...c, firstPremedAt: admins.find(a => a.phase === 'premed')?.givenAt ?? null });
   const ind = c.induction ?? {}; const r = c.recovery ?? {};
   const pv = c.preInductionVitals ?? {}; const bv = c.baselineVitals ?? {};
@@ -52,6 +55,8 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
   const transfer = r.transferTo === 'ward' ? 'стационар' : r.transferTo === 'icu' ? 'ОРИТ' : r.transferTo === 'home' ? 'домой' : '—';
   const comps = [...(r.complications ?? []), ...(r.otherComplication?.trim() ? [r.otherComplication.trim()] : [])];
   const icuLabel = icuSheetPdfLabel(c.icuLink);
+  const dv = diagnosisView(c.diagnosis, icu, !!c.icuLink);
+  const icuLabs = c.icuLink && icu ? icu.labs : [];
   return <div className="pdoc-page">
     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
       <div className="pdoc-brand"><BrandPrintLogo /><div><h1>Анестезиологическая карта № {c.number}</h1><div className="psub">{clinicName}</div></div></div>
@@ -65,7 +70,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       <div><span>Вес: </span>{c.weightKg ? `${c.weightKg} кг` : '—'}</div>
       <div><span>ASA: </span>{c.asaClass ? `${c.asaClass}${c.asaEmergency ? 'E' : ''}` : '—'}</div>
       <div><span>Владелец: </span>{v(c.ownerName)}</div>
-      <div><span>Диагноз: </span>{v(c.diagnosis)}</div>
+      <div><span>Диагноз: </span>{dv.fromIcu ? <>{dv.text} <span className="psub">(из ОРИТ)</span>{dv.manualKept ? <span className="psub"> · в карте записано: {dv.manualKept}</span> : null}</> : v(c.diagnosis)}</div>
       <div><span>Операция: </span>{v(c.operation)}</div>
       <div><span>Аллергии / особенности: </span>{v(c.allergiesNotes)}</div>
       <div><span>Хирург: </span>{v(c.surgeon)}</div>
@@ -86,6 +91,12 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       <tr><td>Осмотр</td><td>{tm(bv.at)}</td><td className="n">{v(bv.tempC)}</td><td className="n">{v(bv.hr)}</td><td className="n">{v(bv.rr)}</td><td className="n">{v(bv.spo2)}</td><td className="n">{v(bv.sys)}/{v(bv.dia)}/{v(bv.map)}</td></tr>
       <tr><td>До индукции</td><td>{tm(pv.at)}</td><td className="n">{v(pv.tempC)}</td><td className="n">{v(pv.hr)}</td><td className="n">{v(pv.rr)}</td><td className="n">{v(pv.spo2)}</td><td className="n">{v(pv.sys)}/{v(pv.dia)}/{v(pv.map)}</td></tr>
     </tbody></table>
+    {icuLabs.length > 0 && <><h2>Анализы <span className="psub">(из ОРИТ)</span></h2>
+      {icuLabs.map((l, i) => <div key={i} style={{ marginBottom: 4 }}>
+        <span className="psub">{icuLabWhen(l)}{l.panels.length ? ' · ' + [...new Set(l.panels.map(p => p.analyzerLabel))].join(', ') : ''}: </span>
+        {l.panels.length === 0 ? l.text : l.panels.flatMap(p => p.items).map(it => it.error ? it.code + ' ошибка прибора' : [it.code, it.value, it.unit, it.flag].filter(Boolean).join(' ') + (it.ref ? ' (реф. ' + it.ref + ')' : '')).join('; ')}
+      </div>)}
+    </>}
     <h2>Препараты</h2>
     {admins.length === 0 ? <div className="psub">Нет записей</div> :
       <table><thead><tr><th>Этап</th><th>Время</th><th>Препарат</th><th>Доза</th><th>мл</th><th>мг</th><th>Конц.</th><th>Путь</th><th>Ввёл</th></tr></thead><tbody>
