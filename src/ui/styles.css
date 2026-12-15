@@ -641,3 +641,7 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 .trend-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
 .trend-legend span{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:#d1d1d6;font-weight:600}
 .trend-legend i{display:inline-block;width:18px;height:0;border-top:3px solid currentColor}
+
+/* Старый адрес github.io: тихая строка с рабочим адресом */
+.work-addr{padding:6px 24px;font-size:13px;color:var(--mut);border-bottom:1px solid var(--line)}
+.work-addr a{color:#c7c7cc;text-decoration:underline}

@@ -18,6 +18,7 @@ import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
 import { BrandMark } from './brand';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
+import { ANESTHESIA_CHART_URL, isGithubPagesHost } from '../core/icuLink';
 
 export const STAGES: { key: Stage; ru: string }[] = [
   { key: 'header', ru: 'Шапка' }, { key: 'premed', ru: 'Премедикация' }, { key: 'induction', ru: 'Индукция' },
@@ -84,6 +85,7 @@ export function App() {
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
     </div>
+    {typeof location !== 'undefined' && isGithubPagesHost(location.hostname) && <div className="work-addr">Рабочий адрес: <a href={ANESTHESIA_CHART_URL + location.hash}>icu.152-234-212-35.sslip.io</a></div>}
     {route.v === 'case' && cur && <TimerBar c={cur} onSaved={setSave} />}
     {route.v === 'case' && cur && dictating && <DictationSheet c={cur} onClose={() => setDictating(false)} onSaved={setSave} />}
     {route.v === 'list' && <CaseList />}

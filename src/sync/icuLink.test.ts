@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ChartDB, newCase, saveWithAudit } from '../db/db';
 import { caseByLink, createCaseFromIcu } from '../db/icuCase';
-import { cancelledLinks, caseFromImport, desiredKey, desiredOf, icuBaseOf, icuEventRow, icuSlot, importRows, initialsOf, needsIcuSend, parseIcuHash, planFromRow, planToImport, returnUrl, speciesFromRu } from '../core/icuLink';
+import { ANESTHESIA_CHART_URL, ICU_CHART_URL, cancelledLinks, caseFromImport, desiredKey, desiredOf, icuBaseOf, isGithubPagesHost, icuEventRow, icuSlot, importRows, initialsOf, needsIcuSend, parseIcuHash, planFromRow, planToImport, returnUrl, speciesFromRu } from '../core/icuLink';
 import { fetchIcuPlans, flushIcuLinks, getSent, pendingIcu, resetSentMemory, type BridgeOps } from './icuBridge';
 import type { IcuServerRow } from './client';
 
@@ -105,7 +105,8 @@ describe('карта → ОРИТ: событие синхронизации', (
   it('ссылка обратно в ОРИТ: есть связь, id карты, время и процедура', () => {
     const c = mk({ anesthesiaStartAt: '2026-12-08T11:05:00.000Z', anesthesiaEndAt: '2026-12-08T12:00:00.000Z' });
     const u = returnUrl(icuBaseOf('https://drkhomenko.github.io/anesthesia-chart/'), c, c.icuLink!);
-    expect(u.startsWith('https://drkhomenko.github.io/icu-chart/#/anesthesia?')).toBe(true);
+    expect(u.startsWith('https://icu.152-234-212-35.sslip.io/icu-chart/#/anesthesia?')).toBe(true);
+    expect(u).not.toContain('github.io');
     expect(Object.fromEntries(new URLSearchParams(u.split('?')[1]))).toEqual({ v: '1', link: 'L1', day: 'd1', case: c.id, num: c.number, start: '2026-12-08T11:05:00.000Z', end: '2026-12-08T12:00:00.000Z', proc: 'Кастрация' });
   });
 });
@@ -170,5 +171,20 @@ describe('владелец из ОРИТ → поле «Владелец» на�
     const p = planFromRow(row)!;
     expect(p.owner).toBe('Иванова М.');
     expect(caseFromImport(newCase(), planToImport(p)).ownerName).toBe('Иванова М.');
+  });
+});
+
+describe('адрес ОРИТ для ссылок из наркозной карты', () => {
+  it('всегда рабочий сервер клиники, даже если карта открыта с github.io', () => {
+    for (const base of ['https://drkhomenko.github.io/anesthesia-chart/', 'https://icu.152-234-212-35.sslip.io/anesthesia-chart/', 'http://localhost:4191/anesthesia-chart/', undefined]) {
+      expect(icuBaseOf(base)).toBe('https://icu.152-234-212-35.sslip.io/icu-chart/');
+    }
+    expect(ICU_CHART_URL).toBe('https://icu.152-234-212-35.sslip.io/icu-chart/');
+    expect(ANESTHESIA_CHART_URL).toBe('https://icu.152-234-212-35.sslip.io/anesthesia-chart/');
+  });
+  it('старый адрес github.io распознаётся', () => {
+    expect(isGithubPagesHost('drkhomenko.github.io')).toBe(true);
+    expect(isGithubPagesHost('icu.152-234-212-35.sslip.io')).toBe(false);
+    expect(isGithubPagesHost('localhost')).toBe(false);
   });
 });

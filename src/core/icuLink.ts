@@ -90,7 +90,14 @@ export function returnUrl(icuBase: string, c: CaseRec, link: IcuLink): string {
   if (d.procedure) p.set('proc', d.procedure.slice(0, 300));
   return `${icuBase}#/anesthesia?${p}`;
 }
-export const icuBaseOf = (baseUri: string): string => new URL('../icu-chart/', baseUri).href;
+/** Рабочий адрес листа ОРИТ. Всегда сервер клиники: на drkhomenko.github.io/icu-chart/ другое локальное хранилище и пустой список пациентов. */
+export const ICU_CHART_URL = 'https://icu.152-234-212-35.sslip.io/icu-chart/';
+/** Адрес листа ОРИТ для ссылок из наркозной карты. Не зависит от того, откуда открыта наркозная карта (раньше брался из document.baseURI и с github.io вёл на github.io). */
+export const icuBaseOf = (_baseUri?: string): string => ICU_CHART_URL;
+/** Рабочий адрес самой наркозной карты. */
+export const ANESTHESIA_CHART_URL = 'https://icu.152-234-212-35.sslip.io/anesthesia-chart/';
+/** Открыта ли страница со старого адреса GitHub Pages. */
+export const isGithubPagesHost = (hostname: string): boolean => /(^|\.)github\.io$/i.test(hostname.trim());
 export const hasTimes = (c: CaseRec): boolean => !!(c.anesthesiaStartAt || c.anesthesiaEndAt);
 
 // ---------- запросы из ОРИТ (plan) ----------
