@@ -12,6 +12,7 @@ import { cleanInitials } from '../core/drugAdded';
 import { blockNamesOf as regionalBlockNamesOf, localAnestheticsOf as regionalLocalAnestheticsOf } from '../core/regional';
 import { LEGACY_PRESET_REGIONS, PRESET_DEVICES, PRESET_UMEC12_ID, PRESET_WATO_ID, sameRegions, type DeviceType, type FieldRegion } from '../core/devices';
 import { displayDrugName, isOffFormulary } from '../core/formulary';
+import { approvedConcentration, resolveConcentration } from '../core/drugVolume';
 import { findTickAtMinute, type ParsedValue } from '../core/vision';
 
 export type SyncState = 'savedLocal' | 'pending' | 'synced' | 'conflict';
@@ -437,10 +438,12 @@ export function recalcAdmin(row: DrugAdmin, weightKg: string): DrugAdmin {
 
 export function newDrugAdmin(c: CaseRec, d: Drug, opts: { repeatOfId?: string | null; givenAt?: string; phase?: DrugPhase } = {}): DrugAdmin {
   const name = displayDrugName(d.name);
+  // Концентрация: справочник клиники, иначе утверждённый справочник (можно поправить рядом с дозой).
+  const conc = resolveConcentration(d.name, d);
   const row: DrugAdmin = {
     ...meta(), caseId: c.id, drugId: d.id, drugNameSnapshot: name, genericNameSnapshot: d.genericName,
     phase: opts.phase ?? 'premed', doseValue: '', doseUnit: d.doseUnit, weightKgUsed: c.weightKg,
-    concentration: d.defaultConcentration, concentrationUnit: d.concentrationUnit,
+    concentration: conc.concentration, concentrationUnit: conc.concentrationUnit,
     totalMg: null, volumeMl: null, manualOverride: false, overrideReason: null,
     route: d.defaultRoutes[0] ?? 'в/в', givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || '',
     note: '', repeatOfId: opts.repeatOfId ?? null, nextDueAt: null,
@@ -453,10 +456,11 @@ export function newDrugAdmin(c: CaseRec, d: Drug, opts: { repeatOfId?: string | 
 export function newNamedDrugAdmin(c: CaseRec, rawName: string, opts: { givenAt?: string; phase?: DrugPhase; offFormulary?: boolean } = {}): DrugAdmin {
   const name = displayDrugName(rawName);
   const off = opts.offFormulary ?? isOffFormulary(name);
+  const conc = resolveConcentration(name, null);
   const row: DrugAdmin = {
     ...meta(), caseId: c.id, drugId: '', drugNameSnapshot: name, genericNameSnapshot: '',
     phase: opts.phase ?? 'premed', doseValue: '', doseUnit: 'mg/kg', weightKgUsed: c.weightKg,
-    concentration: null, concentrationUnit: 'mg/ml',
+    concentration: conc.concentration, concentrationUnit: conc.concentrationUnit,
     totalMg: null, volumeMl: null, manualOverride: false, overrideReason: null,
     route: 'в/в', givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || '',
     note: '', repeatOfId: null, nextDueAt: null,
@@ -469,10 +473,17 @@ export function newNamedDrugAdmin(c: CaseRec, rawName: string, opts: { givenAt?:
 export function repeatDrugAdmin(c: CaseRec, row: DrugAdmin, opts: { givenAt?: string; phase?: DrugPhase } = {}): DrugAdmin {
   const phases: DrugPhase[] = ['premed', 'induction', 'maintenance', 'recovery'];
   const phase = opts.phase ?? (phases.includes(c.stage as DrugPhase) ? c.stage as DrugPhase : row.phase);
+  // Старое введение без концентрации: при повторе берём её из утверждённого справочника, если там есть.
+  let concentration = row.concentration;
+  let concentrationUnit = row.concentrationUnit;
+  if (!(concentration != null && concentration > 0)) {
+    const a = approvedConcentration(row.drugNameSnapshot);
+    if (a) { concentration = a.value; concentrationUnit = a.unit; }
+  }
   const next: DrugAdmin = {
     ...meta(), caseId: c.id, drugId: row.drugId, drugNameSnapshot: row.drugNameSnapshot, genericNameSnapshot: row.genericNameSnapshot,
     phase, doseValue: row.doseValue, doseUnit: row.doseUnit, weightKgUsed: c.weightKg || row.weightKgUsed,
-    concentration: row.concentration, concentrationUnit: row.concentrationUnit,
+    concentration, concentrationUnit,
     totalMg: row.totalMg, volumeMl: row.volumeMl, manualOverride: row.manualOverride, overrideReason: row.overrideReason,
     route: row.route, givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || row.givenBy,
     note: '', repeatOfId: row.repeatOfId ?? row.id, nextDueAt: null,

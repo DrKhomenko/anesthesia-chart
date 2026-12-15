@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit } from '../core/logic';
@@ -30,10 +30,13 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
   const [adding, setAdding] = useState<string | null>(null);
   const [offer, setOffer] = useState<{ admin: DrugAdmin; intervalMin: number } | null>(null);
   const pv = c?.preInductionVitals ?? {};
+  // Строки, которые уже видели в списке: новую (ещё не пришедшую из базы) не сбрасываем.
+  const seen = useRef(new Set<string>());
 
   useEffect(() => {
+    for (const a of admins) seen.current.add(a.id);
     if (!selId && admins.length) setSelId(admins[admins.length - 1].id);
-    if (selId && admins.length && !admins.some(a => a.id === selId)) setSelId(admins[admins.length - 1]?.id ?? null);
+    else if (selId && seen.current.has(selId) && admins.length && !admins.some(a => a.id === selId)) setSelId(admins[admins.length - 1]?.id ?? null);
   }, [admins, selId]);
 
   if (!c) return <div className="main muted">Загрузка…</div>;
@@ -93,7 +96,7 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
         <div className="h">Препараты премедикации
           <button className="link" onClick={() => { setPick(true); setAdding(null); }}>+ Добавить препарат</button></div>
         {admins.length > 0 && <div className="phead">
-          <span>Препарат</span><span>мг/кг</span><span>Всего, мг</span><span>мг/мл</span><span>мл</span>
+          <span>Препарат</span><span>мг/кг</span><span>мл</span><span>Всего, мг</span><span>мг/мл</span>
           <span>Путь</span><span>Время</span><span className="hid">Кто</span></div>}
         <div className="g" style={{ gap: 8 }}>
           {admins.map(a => <AdminRow key={a.id} a={a} on={a.id === selected?.id} onSelect={() => setSelId(a.id)} onTimer={() => requestTimerStart({ type: 'repeat', admin: a, intervalMin: drugs.find(d => d.id === a.drugId)?.repeatIntervalMin })} />)}
@@ -117,9 +120,8 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
             <span className="tpval" style={{ color: 'var(--blue)' }}>Повторить эту дозу</span>
           </button>
         </div>
-        <div style={{ marginTop: 12 }}><DosePicker label={`Доза, ${DOSE[selected.doseUnit]}`} value={selected.doseValue} unit={selected.doseUnit}
-          onChange={v => void patch(selected, { doseValue: v })} onUnit={u => void patch(selected, { doseUnit: u })}
-          min={formulary?.minDose} max={formulary?.maxDose} recent={recentFor(selected.drugId)} /></div>
+        <DoseBlock a={selected} weightKg={c.weightKg} onPatch={p => void patch(selected, p)}
+          min={formulary?.minDose} max={formulary?.maxDose} recent={recentFor(selected.drugId)} />
       </section>}
 
       <section className="card">
@@ -196,9 +198,9 @@ export function AdminRow({ a, on, onSelect, onTimer }: { a: DrugAdmin; on: boole
     <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{a.offFormulary ? <span className="tag neutral" style={{ marginLeft: 6 }}>{OFF_FORMULARY_LABEL}</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
       <div className="pg">{a.genericNameSnapshot || unitDose}</div></div>
     <div className="pv" data-u="мг/кг">{a.doseValue || '—'}</div>
+    <div className="pvl" data-u="мл">{a.volumeMl != null ? fmt(a.volumeMl) : '—'}</div>
     <div className="pv" data-u="всего, мг">{a.totalMg != null ? fmt(a.totalMg, 3) : '—'}</div>
     <div className="pv muted" data-u="мг/мл">{a.concentration != null ? fmt(a.concentration, 3) : '—'}</div>
-    <div className="pvl" data-u="мл">{a.volumeMl != null ? fmt(a.volumeMl) : '—'}</div>
     <div data-u="путь"><span className="chip" style={{ margin: 0, background: '#2c2c2e', color: '#fff', height: 40, minHeight: 40 }}>{ROUTE_CHIP[a.route] ?? a.route}</span></div>
     <div className="pv" data-u="время">{new Date(a.givenAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
     <div className="pv hid" style={{ fontSize: 15, color: '#c7c7cc' }}>{a.givenBy || '—'}</div>
@@ -217,16 +219,11 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
     {r.ok ? <div className="formula">{r.formula.replace(' = ', ' = ').split(' = ').length
       ? <>{weightKg || '—'} кг × {a.doseValue || '—'} {a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'} = <b>{fmt(r.totalMg, 3)} мг</b><br />{fmt(r.totalMg, 3)} мг ÷ {a.concentration} {a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'} = <b>{fmt(r.volumeMl)} мл</b></>
       : r.formula}</div>
-      : <div className="muted">{r.error}. Вес берётся из шапки, концентрация — из справочника (можно поправить ниже).</div>}
+      : <div className="muted">{r.error}. Вес берётся из шапки, концентрация — из справочника (можно поправить рядом с дозой).</div>}
     <div className="volrow">
       <span className="vol">{a.volumeMl != null ? fmt(a.volumeMl) : '—'}</span><span className="vunit">мл</span>
     </div>
-    <div className="muted small" style={{ marginTop: 4 }}>Вес взят из шапки карты · концентрация из справочника</div>
-    <div className="g g2" style={{ marginTop: 12 }}>
-      <label className="field"><span className="fl">Концентрация, {CONC[a.concentrationUnit]}</span>
-        <input inputMode="decimal" defaultValue={a.concentration != null ? fmt(a.concentration, 3) : ''} key={a.id + String(a.concentration)}
-          onBlur={e => { const n = parseNum(e.target.value); void onPatch({ concentration: e.target.value.trim() === '' ? null : Number.isFinite(n) ? n : a.concentration }); }} /></label>
-    </div>
+    <div className="muted small" style={{ marginTop: 4 }}>Вес из шапки карты. Концентрацию можно поправить рядом с дозой — объём пересчитается.</div>
     <button type="button" className="toggle" style={{ marginTop: 12 }} onClick={() => void onPatch({ manualOverride: !a.manualOverride, overrideReason: !a.manualOverride ? reason : a.overrideReason }, a.manualOverride ? 'снята ручная правка объёма' : 'ручная правка объёма')}>
       <span>Ручная правка объёма</span>
       <span className={`knob ${a.manualOverride ? 'on' : ''}`}><i /></span>
@@ -283,3 +280,33 @@ export function ruCount(n: number, one: string, few: string, many: string) {
   return many;
 }
 
+
+/** Доза, объём в мл сразу рядом и концентрация с единицей — правка концентрации сразу пересчитывает объём. */
+export function DoseBlock({ a, weightKg, onPatch, min, max, recent }: { a: DrugAdmin; weightKg: string; onPatch: (p: Partial<DrugAdmin>) => void; min?: number | null; max?: number | null; recent?: number[] }) {
+  const r = calcDose({ weightKg, dose: a.doseValue, doseUnit: a.doseUnit, concentration: a.concentration, concUnit: a.concentrationUnit });
+  const manual = a.manualOverride && a.volumeMl != null;
+  const shown = manual ? fmt(a.volumeMl!) : r.ok ? fmt(r.volumeMl) : null;
+  return <div className="dose-block">
+    <div className="dose-line">
+      <DosePicker label={`Доза, ${DOSE[a.doseUnit]}`} value={a.doseValue} unit={a.doseUnit}
+        onChange={v => onPatch({ doseValue: v })} onUnit={u => onPatch({ doseUnit: u })} min={min} max={max} recent={recent} />
+      <div className="dose-vol" aria-live="polite">
+        <span className="fl">Объём</span>
+        <span className="dose-vol-num">{shown ?? '—'}</span>
+        <span className="dose-vol-unit">{manual ? 'мл · вручную' : 'мл'}</span>
+        {!manual && !r.ok && <span className="dose-vol-why">{r.error}</span>}
+      </div>
+      <div className="dose-conc-box">
+        <label className="field"><span className="fl">Концентрация, {CONC[a.concentrationUnit]}</span>
+          <input inputMode="decimal" defaultValue={a.concentration != null ? fmt(a.concentration, 3) : ''} key={a.id + ':' + String(a.concentration) + a.concentrationUnit}
+            onBlur={e => { const n = parseNum(e.target.value); onPatch({ concentration: e.target.value.trim() === '' ? null : Number.isFinite(n) ? n : a.concentration }); }} /></label>
+        <div className="seg dose-units" aria-label="Единица концентрации">
+          {(Object.keys(CONC) as ConcUnit[]).map(u => <button key={u} type="button" className={a.concentrationUnit === u ? 'on' : ''} onClick={() => onPatch({ concentrationUnit: u })}>{CONC[u]}</button>)}
+        </div>
+      </div>
+    </div>
+    <div className="muted small dose-hint">{a.concentration == null
+      ? 'В справочнике концентрации нет. Впишите её — объём в мл появится рядом с дозой.'
+      : 'Концентрация из справочника. Если во флаконе другая — поправьте, объём в мл пересчитается.'}</div>
+  </div>;
+}

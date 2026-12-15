@@ -151,6 +151,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
         </div>
         <div className="sheet-body dc-body">
           {!nothing && <DictationReview c={c} items={parsed.items} removed={removed} phase={phase} at={at}
+            catalog={formulary.map(f => ({ id: f.id, name: f.name, defaultConcentration: f.defaultConcentration, concentrationUnit: f.concentrationUnit }))}
             drafts={drafts} onPatch={onPatch} accepted={accepted} onAccept={k => setAccepted(s => new Set(s).add(k))}
             onPhase={p => { setPhase(p); setPhaseTouched(true); }}
             onToggle={onToggle} bindDoubt={bindDoubt} vitals={vitalHits} phrase={parsed.phrase} showPhase={false} />}

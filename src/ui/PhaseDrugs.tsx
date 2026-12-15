@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type DrugPhase } from '../db/db';
 import { fmt, parseNum } from '../core/logic';
-import { TimePicker, DosePicker, Field } from './pickers';
-import { AdminRow, CalcCard, CONC, DOSE, ROUTES, ROUTE_CHIP } from './PremedScreen';
+import { TimePicker, Field } from './pickers';
+import { AdminRow, CalcCard, CONC, DoseBlock, ROUTES, ROUTE_CHIP } from './PremedScreen';
 import type { SaveState } from './App';
 import { requestTimerStart } from './timerStart';
 import { formatInterval, parseIntervalMin } from '../core/timers';
@@ -21,8 +21,10 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState<string | null>(null);
   const [offer, setOffer] = useState<{ admin: DrugAdmin; intervalMin: number } | null>(null);
+  const seen = useRef(new Set<string>());
   useEffect(() => {
-    if (selId && !admins.some(a => a.id === selId)) setSelId(null);
+    for (const a of admins) seen.current.add(a.id);
+    if (selId && seen.current.has(selId) && !admins.some(a => a.id === selId)) setSelId(null);
   }, [admins, selId]);
   const selected = admins.find(a => a.id === selId) ?? null;
   const formulary = selected ? drugs.find(d => d.id === selected.drugId) : undefined;
@@ -56,7 +58,7 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
       <div className="h">{title}
         <button className="link" onClick={() => { setPick(true); setAdding(null); }}>+ Препарат</button></div>
       {admins.length > 0 && <div className="phead">
-        <span>Препарат</span><span>мг/кг</span><span>Всего, мг</span><span>мг/мл</span><span>мл</span>
+        <span>Препарат</span><span>мг/кг</span><span>мл</span><span>Всего, мг</span><span>мг/мл</span>
         <span>Путь</span><span>Время</span><span className="hid">Кто</span></div>}
       <div className="g" style={{ gap: 8 }}>
         {admins.map(a => <AdminRow key={a.id} a={a} on={a.id === selected?.id} onSelect={() => setSelId(a.id === selId ? null : a.id)} onTimer={() => requestTimerStart({ type: 'repeat', admin: a, intervalMin: drugs.find(d => d.id === a.drugId)?.repeatIntervalMin })} />)}
@@ -75,13 +77,12 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
         <button type="button" className="link" onClick={() => requestTimerStart({ type: 'repeat', admin: selected, intervalMin: formulary?.repeatIntervalMin })}>⏱ Таймер</button>
         <button className="link" onClick={() => { if (confirm(`Убрать «${selected.drugNameSnapshot}» из карты?`)) void (async () => { onSaved('saving'); await softDelete(db.drugAdmins, 'DrugAdmin', selected.id); onSaved('saved'); })(); }}>Удалить</button></div>
       <div className="seg">{ROUTES.map(r => <button key={r} className={selected.route === r ? 'on' : ''} onClick={() => void patch(selected, { route: r })}>{ROUTE_CHIP[r]} · {r}</button>)}</div>
-      <div className="g g3" style={{ marginTop: 14 }}>
+      <div className="g g2" style={{ marginTop: 14 }}>
         <TimePicker label="Время введения" value={selected.givenAt} onChange={iso => void patch(selected, { givenAt: iso })} />
-        <DosePicker label={`Доза, ${DOSE[selected.doseUnit]}`} value={selected.doseValue} unit={selected.doseUnit}
-          onChange={v => void patch(selected, { doseValue: v })} onUnit={u => void patch(selected, { doseUnit: u })}
-          min={formulary?.minDose} max={formulary?.maxDose} recent={recentFor(selected.drugId)} />
         <Field label="Ввёл" value={selected.givenBy} onChange={v => void patch(selected, { givenBy: v })} placeholder="фамилия" />
       </div>
+      <DoseBlock a={selected} weightKg={c.weightKg} onPatch={p => void patch(selected, p)}
+        min={formulary?.minDose} max={formulary?.maxDose} recent={recentFor(selected.drugId)} />
     </section>}
     {selected && <CalcCard a={selected} weightKg={c.weightKg} onPatch={(p, reason) => void patch(selected, p, reason)} />}
     {pick && <Overlay className="ov" onClick={() => { setPick(false); setAdding(null); }}>

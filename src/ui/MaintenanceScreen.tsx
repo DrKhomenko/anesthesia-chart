@@ -20,6 +20,7 @@ import { formatTickGas, gasColumnLabel, resolveCaseGas } from '../core/gas';
 import { ReminderBar } from './ReminderBar';
 import { InfusionsSection } from './InfusionsSection';
 import { RegionalSection } from './RegionalSection';
+import { PhaseDrugs } from './PhaseDrugs';
 
 
 const BASE_COLS: { key: string; label: string; get: (t: VitalTick) => string }[] = [
@@ -48,6 +49,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
   const clinic = useLiveQuery(() => db.clinicSettings.get(CLINIC_SETTINGS_ID), []);
   const formulary = useLiveQuery(() => db.drugs.filter(d => !d.deletedAt && d.isActive).toArray(), []) ?? [];
   const formularyRefs = formulary.map(d => ({ id: d.id, name: d.name, genericName: d.genericName }));
+  const formularyConc = formulary.map(d => ({ id: d.id, name: d.name, defaultConcentration: d.defaultConcentration, concentrationUnit: d.concentrationUnit }));
 
   const [loc, setLoc] = useState<LocalSettings | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
@@ -336,6 +338,8 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
         {pickDevice('machine') ? `НДА: ${pickDevice('machine')!.name}` : 'НДА не выбран'}
       </div>
     </section>}
+    <PhaseDrugs c={c} phase="maintenance" title="Препараты во время анестезии" onSaved={onSaved}
+      emptyText="Дозу выбираете вы. Объём в мл посчитается сразу по весу и концентрации." />
     <InfusionsSection c={c} onSaved={onSaved} />
     <RegionalSection c={c} onSaved={onSaved} compact phase="maintenance" />
   </div></div>
@@ -355,6 +359,6 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
   {confirm && <ConfirmReading state={confirm} onCancel={() => setConfirm(null)} onConfirm={(v, at) => void confirmSave(v, at)} />}
   {quick && <QuickEntrySheet state={quick} onCancel={() => setQuick(null)} onConfirm={(p, at) => void saveQuickEntry(p, at)}
     onGasChange={g => { update({ maintenanceGas: g }); setQuick(s => s ? { ...s, gas: g } : s); }}
-    dictation={{ c, drugs: formularyRefs, save: async (items, phase, at) => { onSaved('saving'); await saveDictation({ c, items, phase, at }); onSaved('saved'); } }} />}
+    dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at) => { onSaved('saving'); await saveDictation({ c, items, phase, at }); onSaved('saved'); } }} />}
   </>;
 }

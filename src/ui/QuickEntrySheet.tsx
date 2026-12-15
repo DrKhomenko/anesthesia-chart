@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CatalogConc } from '../core/drugVolume';
 import type { CaseRec, DrugPhase, VitalFields } from '../db/db';
 import {
   applyKeypad, copyAllPrevious, emptyDraft, entryDraftToPatch, effectiveFieldValue,
@@ -35,6 +36,8 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', '⌫'] as c
 export interface QuickDictation {
   c: CaseRec;
   drugs: DictDrugRef[];
+  /** Концентрации справочника клиники — для объёма в мл на экране проверки фразы. */
+  catalog?: CatalogConc[];
   save: (items: DictItem[], phase: DrugPhase, at: string) => Promise<void>;
 }
 
@@ -231,7 +234,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
         <div className="muted small qe-voice-hint">{VOICE_HINT}</div>
         {dictation && dictItems.length > 0 && (
           <div className="qe-voice-review">
-            <DictationReview c={dictation.c} items={dictItems} removed={dictRemoved} phase={dictPhase} at={dictAt}
+            <DictationReview c={dictation.c} items={dictItems} removed={dictRemoved} phase={dictPhase} at={dictAt} catalog={dictation.catalog}
               drafts={dictDrafts} accepted={dictAccepted}
               onPatch={(idx, patch) => { setDictDrafts(prev => ({ ...prev, [idx]: patch })); setDictAccepted(s => { const n = new Set(s); n.delete(idx); return n; }); }}
               onAccept={k => setDictAccepted(s => new Set(s).add(k))}

@@ -102,6 +102,19 @@ button.chip{cursor:pointer}.chip.add{background:transparent;border:1px dashed #4
 .formula{font-size:18px;font-weight:500;color:#d1d1d6;line-height:1.5}
 .formula b{color:#fff;font-weight:700}
 .volrow{display:flex;align-items:baseline;margin-top:10px;gap:8px}
+/* Доза · объём · концентрация в одной строке */
+.dose-block{margin-top:12px}
+.dose-line{display:grid;grid-template-columns:minmax(140px,1.25fr) minmax(108px,.72fr) minmax(168px,1.05fr);gap:10px;align-items:stretch}
+.dose-vol{display:flex;flex-direction:column;justify-content:center;border:1px solid var(--blue);background:#0a2540;border-radius:12px;padding:8px 12px;min-height:64px}
+.dose-vol-num{font-size:34px;font-weight:700;line-height:1;letter-spacing:-1px;color:#fff}
+.dose-vol-unit{font-size:13px;font-weight:600;color:#8ec8ff;margin-top:4px}
+.dose-vol-why{font-size:11px;font-weight:600;line-height:1.25;color:#ffd60a;margin-top:4px}
+.dose-conc-box{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dose-units button{min-height:36px;padding:0 6px;font-size:14px}
+.dose-hint{margin-top:6px}
+.dc-ml{display:flex;flex-direction:column;min-width:76px}
+.dc-ml span{font-size:11px;font-weight:600;color:var(--mut)}
+.dc-ml b{font-size:18px;font-weight:700;color:#fff;min-height:36px;display:flex;align-items:center}
 .vol{font-size:60px;font-weight:700;letter-spacing:-2px;line-height:1}
 .vunit{font-size:24px;color:var(--mut);font-weight:500;letter-spacing:0}
 .toggle{display:flex;justify-content:space-between;align-items:center;background:var(--field);border-radius:12px;min-height:52px;padding:0 14px;width:100%;font-size:16px;font-weight:500}
@@ -235,6 +248,9 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
   .card{padding:14px 14px;border-radius:16px}
   .seg{overflow-x:auto;-webkit-overflow-scrolling:touch}
   .seg button{flex:1 0 auto;min-width:44px}
+  .dose-line{grid-template-columns:1fr 1fr}
+  .dose-conc-box{grid-column:1/-1}
+  .dose-vol-num{font-size:30px}
   .phead{display:none}
   .prow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:10px 12px;min-height:56px}
   .prow>div:first-child{flex:1 1 100%}

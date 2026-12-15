@@ -2,6 +2,7 @@ import type { DrugPhase, CaseRec } from '../db/db';
 import { itemTitle, type DictItem, type DictRoute } from '../core/dictation';
 import { casePatchFor } from '../core/dictationApply';
 import { drugAcceptReady, findPhraseSpan, itemDoubtLine } from '../core/voiceReview';
+import { dictDrugTitle, dictDrugVolume, type CatalogConc } from '../core/drugVolume';
 
 const PHASES: { key: DrugPhase; ru: string }[] = [
   { key: 'premed', ru: 'Премед' }, { key: 'induction', ru: 'Индукция' }, { key: 'maintenance', ru: 'Поддерж.' }, { key: 'recovery', ru: 'Пробужд.' }];
@@ -24,7 +25,7 @@ export function mergeDictItem(it: DictItem, draft?: DrugDraft): DictItem {
 export interface VitalHit { key: string; label: string; value: string; unit?: string; source: string }
 
 /** Предпросмотр распознанного: янтарная рамка и одна строка причин, без отдельных меток. Ничего не сохраняет. */
-export function DictationReview({ c, items, removed, onToggle, phase, onPhase, at, drafts, onPatch, accepted, onAccept, bindDoubt, vitals, phrase, showPhase = true }: {
+export function DictationReview({ c, items, removed, onToggle, phase, onPhase, at, drafts, onPatch, accepted, onAccept, bindDoubt, vitals, phrase, showPhase = true, catalog }: {
   c: CaseRec; items: DictItem[]; removed: Set<number>; onToggle: (idx: number) => void;
   phase: DrugPhase; onPhase: (p: DrugPhase) => void; at: string;
   drafts: Record<number, DrugDraft>;
@@ -35,6 +36,8 @@ export function DictationReview({ c, items, removed, onToggle, phase, onPhase, a
   vitals?: VitalHit[];
   phrase?: string;
   showPhase?: boolean;
+  /** Справочник клиники: концентрация для объёма в мл. */
+  catalog?: CatalogConc[];
 }) {
   const merged = items.map((it, k) => mergeDictItem(it, drafts[k]));
   const allReplaces = casePatchFor(c, merged, at).replaces;
@@ -51,9 +54,10 @@ export function DictationReview({ c, items, removed, onToggle, phase, onPhase, a
         const line = off ? undefined : itemDoubtLine(it);
         const doubt = !!line && !accepted.has(k);
         const ready = drugAcceptReady(it);
+        const ml = off ? null : dictDrugVolume(it, c.weightKg, catalog);
         return <div key={k} className={`vrow ${doubt ? 'doubt' : ''} ${off ? 'off' : ''}`} ref={el => bindDoubt?.(el, doubt)}>
           <div className="vh">
-            <b>{itemTitle(it)}</b>
+            <b>{it.kind === 'drug' ? dictDrugTitle(it, ml) : itemTitle(it)}</b>
             {!off && <span className="vsrc">из: «{src(it.raw)}»</span>}
             {!off && !doubt && <button type="button" className="vdrop" onClick={() => onToggle(k)}>Не записывать</button>}
             {off && <button type="button" className="vdrop" onClick={() => onToggle(k)}>Вернуть</button>}
@@ -66,6 +70,7 @@ export function DictationReview({ c, items, removed, onToggle, phase, onPhase, a
               <input inputMode="decimal" value={it.doseValue ?? ''} placeholder="мг/кг" aria-label="Доза"
                 onChange={e => onPatch(k, { ...(drafts[k] ?? {}), doseValue: e.target.value.replace('.', ','), doseUnit: drafts[k]?.doseUnit ?? it.doseUnit ?? 'mg/kg' })} />
             </label>
+            <div className="dc-ml" aria-live="polite"><span>Объём, мл</span><b>{ml ?? '—'}</b></div>
             <div className="seg dc-unit">{(['mg/kg', 'mcg/kg'] as const).map(u =>
               <button key={u} type="button" className={(it.doseUnit ?? 'mg/kg') === u ? 'on' : ''}
                 onClick={() => onPatch(k, { ...(drafts[k] ?? {}), doseUnit: u })}>{u === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}</button>)}

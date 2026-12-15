@@ -88,11 +88,11 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     </tbody></table>
     <h2>Препараты</h2>
     {admins.length === 0 ? <div className="psub">Нет записей</div> :
-      <table><thead><tr><th>Этап</th><th>Время</th><th>Препарат</th><th>Доза</th><th>мг</th><th>Конц.</th><th>мл</th><th>Путь</th><th>Ввёл</th></tr></thead><tbody>
+      <table><thead><tr><th>Этап</th><th>Время</th><th>Препарат</th><th>Доза</th><th>мл</th><th>мг</th><th>Конц.</th><th>Путь</th><th>Ввёл</th></tr></thead><tbody>
         {admins.map(a => <tr key={a.id}><td>{PHASE_RU[a.phase] ?? a.phase}</td><td>{tm(a.givenAt)}</td><td>{a.drugNameSnapshot}{a.offFormulary ? <> <OffTag /></> : null}</td>
-          <td className="n">{a.doseValue ? `${a.doseValue} ${a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}` : '—'}</td><td className="n">{n(a.totalMg, 3)}</td>
+          <td className="n">{a.doseValue ? `${a.doseValue} ${a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}` : '—'}</td><td className="n">{n(a.volumeMl, 2)}</td><td className="n">{n(a.totalMg, 3)}</td>
           <td className="n">{a.concentration != null ? `${fmt(a.concentration, 3)} ${a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'}` : '—'}</td>
-          <td className="n">{n(a.volumeMl, 2)}</td><td>{a.route}</td><td>{v(a.givenBy)}</td></tr>)}
+          <td>{a.route}</td><td>{v(a.givenBy)}</td></tr>)}
       </tbody></table>}
     <h2>Индукция и интубация</h2>
     <div className="kv">
