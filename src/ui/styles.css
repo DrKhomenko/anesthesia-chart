@@ -564,3 +564,56 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 
 .pdoc h2.ph2-row{display:flex;justify-content:space-between;align-items:baseline}
 .pdoc h2.ph2-row .picu{font-weight:600;font-size:10pt}
+
+/* ---- «Новая запись»: клавиатура не перекрывается кнопками, «Готово» в шапке ---- */
+.sheet.qe-sheet,.sheet.wide.qe-sheet{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.qe-head-r{display:flex;align-items:center;gap:12px;flex:0 0 auto}
+.qe-done{color:var(--blue);font-size:17px;font-weight:600;min-height:44px;padding:0 2px 0 4px;background:none;border:0;white-space:nowrap}
+.qe-done:disabled{color:var(--mut);opacity:.5}
+.qe-body{flex:1 0 auto;min-height:auto}
+.qe-keys{flex:0 0 auto;min-height:auto;grid-template-rows:repeat(4,auto)}
+.qe-key{min-height:44px;height:clamp(44px,6.4vh,72px)}
+.qe-nav{position:static;flex-shrink:0}
+.qe-voice-row textarea{flex:1;min-width:0;min-height:52px;background:var(--field);border-radius:12px;padding:12px 14px;font-size:20px;font-weight:600;line-height:1.3;border:1.5px solid transparent;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;display:block}
+.qe-voice-row textarea:focus{border-color:var(--cyan)}
+.qe-voice-row textarea::placeholder{color:#48484a;font-weight:500;font-size:15px}
+.qe-voice-row .btn{align-self:flex-start;min-height:52px}
+.qe-sheet .qe-voice-unk{color:var(--amber);font-size:14px;font-weight:400;line-height:1.35;overflow-wrap:anywhere}
+@media (max-width:600px){
+  .qe-voice-row textarea{font-size:17px;min-height:44px;padding:9px 12px}
+  .qe-voice-row .btn{min-height:44px}
+  .qe-key{height:clamp(40px,5.6vh,52px);min-height:40px}
+  .qe-done{font-size:16px}
+  .qe-head-r{gap:8px}
+}
+@media (max-height:700px){
+  .qe-key{height:44px;min-height:40px}
+  .qe-val{font-size:40px;min-height:44px;padding:0}
+}
+.sheet.qe-sheet,.sheet.wide.qe-sheet{padding-top:calc(12px + env(safe-area-inset-top))}
+.qe-voice-row textarea::placeholder{font-size:14px}
+@media (max-width:600px){
+  .sheet.qe-sheet,.sheet.wide.qe-sheet{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  .qe-sheet .shtitle{margin-bottom:6px}
+  .qe-sheet .qe-voice{margin-bottom:4px}
+  .qe-mode{flex-direction:row;align-items:center;gap:10px;margin-bottom:6px}
+  .qe-gas,.qe-all{margin-bottom:6px}
+}
+@media (max-height:860px){
+  .qe-voice-hint{display:none}
+}
+@media (max-height:700px){
+  .qe-key{height:40px;min-height:40px}
+  .qe-hint{margin-bottom:2px}
+}
+@media (max-width:600px){
+  .qe-sheet .shtitle{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:12px}
+  .qe-done{grid-column:3;grid-row:1;justify-self:end}
+  .qe-sheet .shtitle .ttl{grid-column:1;grid-row:1}
+  .qe-head-r{display:contents}
+  .qe-sheet .shtitle .tpbtn{grid-column:2;grid-row:1;min-width:0}
+}
+@media (max-width:360px){
+  .qe-sheet .shtitle{grid-template-columns:minmax(0,1fr) auto}
+  .qe-done{grid-column:2;grid-row:2}
+}

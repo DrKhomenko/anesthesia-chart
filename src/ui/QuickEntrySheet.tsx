@@ -73,6 +73,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const [dictDrafts, setDictDrafts] = useState<Record<number, DrugDraft>>({});
   const [dictAccepted, setDictAccepted] = useState<Set<number>>(() => new Set());
   const dictStarted = useRef<string | null>(null);
+  const voiceRef = useRef<HTMLTextAreaElement | null>(null);
   const needGas = !gas;
   const field = needGas ? null : (fields[idx] ?? fields[0]);
   const raw = field ? (draft[field.key] ?? '') : '';
@@ -198,6 +199,14 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     return () => window.clearTimeout(id);
   }, [voiceText]); // пауза после ввода; ключи и режимы берутся из текущего замыкания
 
+  // Поле «Голосом» — многострочное: фраза переносится целиком и не обрезается по краю.
+  useEffect(() => {
+    const el = voiceRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = (el.scrollHeight + (el.offsetHeight - el.clientHeight)) + 'px';
+  }, [voiceText]);
+
   const dictMerged = dictItems.map((it, k) => mergeDictItem(it, dictDrafts[k]));
   const dictKeep = dictMerged.filter((_, k) => !dictRemoved.has(k));
   const dictDoubt = doubtfulDrugCount(dictMerged, dictRemoved, dictAccepted);
@@ -214,20 +223,27 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const ghost = !!field && fieldTouch === 'untouched' && raw === '' && prevText !== '' && !autoMap;
   const display = field ? (autoMap ? (fmt(calcMap(effSys, effDia) as number, 0) || effective || '—') : (effective || '—')) : '';
 
-  return <Overlay className="ov center qe-ov" onClick={onCancel}>
+  // Фон больше не закрывает лист: раньше касание мимо листа молча отбрасывало введённое.
+  // Закрытие — через «Готово» в шапке, оно сохраняет введённое, как прежняя кнопка «Готово» внизу.
+  // Пока газ не выбран (настройка клиники «спрашивать»), сохранять нечего — «Готово» просто закрывает лист.
+  return <Overlay className="ov center qe-ov">
     <div className="sheet wide qe-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Новая запись">
       <div className="shtitle">
         <div className="ttl">Новая запись {field && <span className="qe-step">{idx + 1}&nbsp;из&nbsp;{fields.length}</span>}</div>
-        <TimePicker label="Время" value={at} onChange={setAt} />
+        <div className="qe-head-r">
+          <TimePicker label="Время" value={at} onChange={setAt} />
+          <button type="button" className="qe-done" onClick={needGas ? onCancel : commit}>Готово</button>
+        </div>
       </div>
       {state.mergeNote && <div className="note" style={{ marginBottom: 8 }}>{state.mergeNote}</div>}
       <form className={`qe-voice ${(voiceParsed && (Object.keys(voiceParsed.values).length || voiceParsed.unknown.length)) || dictItems.length ? 'has-result' : ''}`} onSubmit={e => { e.preventDefault(); applyVoice(voiceText, true); }}>
         <label className="qe-voice-lab" htmlFor="qe-voice">Голосом</label>
         <div className="qe-voice-row">
-          <input id="qe-voice" type="text" lang="ru" inputMode="text" enterKeyHint="done"
+          <textarea id="qe-voice" ref={voiceRef} rows={1} lang="ru" inputMode="text" enterKeyHint="done"
             autoFocus autoComplete="off" autoCorrect="on" autoCapitalize="sentences" spellCheck
             placeholder={VOICE_PLACEHOLDER} value={voiceText}
-            onChange={e => setVoiceText(e.target.value)}
+            onChange={e => setVoiceText(e.target.value.replace(/\s*\n\s*/g, ' '))}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyVoice(voiceText, true); } }}
             aria-label="Голосом" />
           <button type="submit" className="btn sm sec">Разобрать</button>
         </div>
@@ -256,7 +272,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
               </div>
             )}
             {voiceParsed.unknown.length > 0 && (
-              <div className="qe-voice-unk">не понял: {voiceParsed.unknown.join('; ')}</div>
+              <div className="qe-voice-unk">не понял: {voiceParsed.unknown.join(' · ')}</div>
             )}
             <div className="muted small">проверьте и нажмите «Далее» — само не сохраняется</div>
           </div>
@@ -320,14 +336,9 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
         </div>
         <div className="qe-nav">
           <button type="button" className="btn sec" onClick={clearAndNext}>не измерялось</button>
-          <button type="button" className="btn pri" onClick={next}>{last ? 'Готово' : 'Далее →'}</button>
+          <button type="button" className="btn pri" onClick={next}>Далее →</button>
         </div>
       </>}
-      <div className="row sheet-actions qe-foot">
-        <button type="button" className="btn sec" onClick={onCancel}>Отмена</button>
-        <div className="muted small" style={{ flex: 1, textAlign: 'center' }}>{filled ? `заполнено ${filled}` : 'пока ничего не записано'}</div>
-        <button type="button" className="btn pri" onClick={commit} disabled={needGas}>Готово</button>
-      </div>
     </div>
   </Overlay>;
 }
