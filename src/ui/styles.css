@@ -661,3 +661,29 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
   .bar.bar-maint .btn.bar-side{padding:0 8px;font-size:14px}
   .bar.bar-maint .btn.bar-main{padding:0 16px}
 }
+
+/* ---- Черновики ввода: «✕», «Сохранить», нижняя строка прикреплена, «Режим» переносится ---- */
+.draftbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--field);border-radius:12px;padding:8px 10px 8px 14px;margin:0 0 10px;flex-shrink:0}
+.draftbar-t{font-size:15px;font-weight:600}
+.draftbar-b{display:flex;gap:8px}
+.draftbar .btn{min-height:40px;padding:0 14px}
+.sheet.qe-sheet,.sheet.wide.qe-sheet{overflow:hidden;display:flex;flex-direction:column;padding-bottom:0}
+.qe-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:flex;flex-direction:column;padding-bottom:8px}
+.qe-scroll > *{flex-shrink:0}
+.qe-scroll > .qe-body{flex:1 0 auto}
+.qe-nav{flex-shrink:0;margin-top:0;padding:8px 0 calc(12px + env(safe-area-inset-bottom));background:#1c1c1e}
+.qe-head-l{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+.qe-head-l .ttl{flex:0 1 auto;min-width:0}
+.qe-x{color:var(--mut);font-size:22px;font-weight:400;min-width:44px;min-height:44px;background:none;border:0;padding:0;line-height:1;flex:0 0 auto;margin-left:-10px}
+.qe-done{color:var(--blue)}
+.qe-mode-chips,.qe-mode .chipbar{flex-wrap:wrap;overflow-x:visible}
+@media (max-width:600px){
+  .qe-mode-chips{flex-wrap:wrap;overflow-x:visible}
+  .qe-sheet .shtitle{grid-template-columns:minmax(0,1fr) auto auto}
+  .qe-head-l{grid-column:1;grid-row:1}
+}
+@media (max-width:360px){
+  .qe-sheet .shtitle{grid-template-columns:minmax(0,1fr) auto}
+}
+.qe-nav{margin-top:0}
+.qe-scroll{padding-bottom:0}

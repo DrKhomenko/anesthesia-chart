@@ -15,17 +15,17 @@ describe('«Новая запись»: клавиатура на iPhone и пр�
     expect(src).not.toContain("last ? 'Готово' : 'Далее →'");
   });
 
-  it('«Готово» — в шапке справа и сохраняет введённое', () => {
+  it('«Сохранить» — в шапке справа и сохраняет введённое', () => {
     const head = src.slice(src.indexOf('<div className="shtitle">'), src.indexOf('{state.mergeNote'));
     expect(head).toContain('className="qe-done"');
-    expect(head).toContain('>Готово</button>');
+    expect(head).toContain('>Сохранить</button>');
     expect(head).toContain('needGas ? onCancel : commit');
     // единственная зелёная главная кнопка — «Далее»
     expect(src.slice(src.indexOf('<div className="qe-nav">')).match(/btn pri/g)?.length).toBe(1);
   });
 
   it('касание фона не закрывает лист и не теряет введённое', () => {
-    expect(src).toContain('<Overlay className="ov center qe-ov">');
+    expect(src).toContain('<Overlay className="ov center qe-ov" onBack={onCancel}>');
     expect(src).not.toContain('qe-ov" onClick={onCancel}');
   });
 
@@ -57,5 +57,15 @@ describe('«Новая запись»: клавиатура на iPhone и пр�
 
   it('«Все как прошлый» не тронут', () => {
     expect(src).toContain('>Все как прошлый</button>');
+  });
+
+  it('черновик «Новой записи» пишется на каждое изменение и удаляется после сохранения', () => {
+    expect(src).toContain('writeQeDraft(draftKey, snap())');
+    expect(src).toContain('savedRef.current = true; clearQeDraft(draftKey);');
+  });
+
+  it('нижняя строка вне прокрутки, чипы «Режим» переносятся', () => {
+    expect(src).toContain('</div>\n      {!needGas && field && <div className="qe-nav">');
+    expect(css).toMatch(/\.qe-mode-chips,\.qe-mode \.chipbar\{flex-wrap:wrap/);
   });
 });

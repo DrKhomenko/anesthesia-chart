@@ -17,6 +17,9 @@ import { defaultPhase } from '../core/dictationApply';
 import { DictationReview, mergeDictItem, type DrugDraft } from './DictationReview';
 import { checkFieldsLabel, confirmFieldsLabel, doubtfulDrugCount } from '../core/voiceReview';
 import { Overlay } from './overlay';
+import { DraftBar } from './draftUi';
+import { draftScope } from './domDraft';
+import { clearQeDraft, isQeDraftEmpty, readQeDraft, writeQeDraft, type QeDraftData } from './qeDraft';
 
 export interface QuickEntryState {
   at: string;
@@ -56,6 +59,10 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const [at, setAt] = useState(state.at);
   const startIdx = Math.max(0, fields.findIndex(f => f.key === state.startKey));
   const [idx, setIdx] = useState(startIdx < 0 ? 0 : startIdx);
+  const draftKey = `qe|${draftScope()}`;
+  const [stored] = useState(() => readQeDraft(draftKey));
+  const [offer, setOffer] = useState(() => !!stored && !isQeDraftEmpty(stored.data));
+  const offerRef = useRef(offer); offerRef.current = offer;
   const [draft, setDraft] = useState(() => ({ ...emptyDraft(entryFieldOrderSafe(state.fields)), ...(state.initialDraft ?? {}) }));
   const [touch, setTouch] = useState<Record<string, FieldTouch>>({});
   const [mapManual, setMapManual] = useState(!!state.mapManual);
@@ -104,6 +111,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   };
   const skip = () => setIdx(i => Math.min(fields.length - 1, i + 1));
   const commitWith = (d: Record<string, string>, t: Record<string, FieldTouch>, man: boolean) => {
+    savedRef.current = true; clearQeDraft(draftKey);
     onConfirm(entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t }), at);
   };
   const commit = () => commitWith(draft, touch, mapManual);
@@ -220,21 +228,65 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     setVoiceText(dictRest);
   };
 
+  const snap = (): QeDraftData => ({
+    gas, at, idx, draft, touch, mapManual, voiceText, dictPhase, dictPhaseTouched, dictRemoved: [...dictRemoved], dictDrafts, dictAccepted: [...dictAccepted],
+  });
+  const snapRef = useRef(snap); snapRef.current = snap;
+  const savedRef = useRef(false);
+  const dirty = () => {
+    const touched = Object.values(touch).some(t => t === 'edited' || t === 'cleared');
+    return touched || voiceText.trim() !== '' || Object.values(draft).some(v => (v ?? '').trim() !== '') || (!!gas && gas !== (state.gas ?? null));
+  };
+  const dirtyRef = useRef(dirty); dirtyRef.current = dirty;
+  useEffect(() => {
+    if (savedRef.current || offerRef.current) return;
+    if (dirty()) writeQeDraft(draftKey, snap());
+    else clearQeDraft(draftKey);
+  }, [gas, at, idx, draft, touch, mapManual, voiceText, dictPhase, dictPhaseTouched, dictRemoved, dictDrafts, dictAccepted, offer]); // черновик на каждое изменение
+  useEffect(() => {
+    const onHide = () => { if (!savedRef.current && !offerRef.current && dirtyRef.current()) writeQeDraft(draftKey, snapRef.current()); };
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, []);
+  const applyStored = (d: QeDraftData) => {
+    if (d.gas !== undefined) { setGas(d.gas); if (d.gas) onGasChange?.(d.gas); }
+    if (d.at) setAt(d.at);
+    setIdx(d.idx ?? 0);
+    setDraft(s => ({ ...s, ...d.draft }));
+    setTouch(d.touch ?? {});
+    setMapManual(!!d.mapManual);
+    setDictPhase(d.dictPhase ?? 'maintenance'); setDictPhaseTouched(!!d.dictPhaseTouched);
+    setDictRemoved(new Set(d.dictRemoved ?? [])); setDictDrafts(d.dictDrafts ?? {}); setDictAccepted(new Set(d.dictAccepted ?? []));
+    lastParsedVoice.current = '';
+    setVoiceText(d.voiceText ?? '');
+    if (d.voiceText?.trim()) window.setTimeout(() => {
+      setDictRemoved(new Set(d.dictRemoved ?? [])); setDictDrafts(d.dictDrafts ?? {}); setDictAccepted(new Set(d.dictAccepted ?? []));
+      if (d.dictPhaseTouched) { setDictPhase(d.dictPhase ?? 'maintenance'); setDictPhaseTouched(true); }
+    }, 800);
+  };
+  const continueDraft = () => { if (stored) applyStored(stored.data); setOffer(false); };
+  const deleteDraft = () => { clearQeDraft(draftKey); setOffer(false); };
+
   const ghost = !!field && fieldTouch === 'untouched' && raw === '' && prevText !== '' && !autoMap;
   const display = field ? (autoMap ? (fmt(calcMap(effSys, effDia) as number, 0) || effective || '—') : (effective || '—')) : '';
 
   // Фон больше не закрывает лист: раньше касание мимо листа молча отбрасывало введённое.
   // Закрытие — через «Готово» в шапке, оно сохраняет введённое, как прежняя кнопка «Готово» внизу.
   // Пока газ не выбран (настройка клиники «спрашивать»), сохранять нечего — «Готово» просто закрывает лист.
-  return <Overlay className="ov center qe-ov">
+  return <Overlay className="ov center qe-ov" onBack={onCancel}>
     <div className="sheet wide qe-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Новая запись">
       <div className="shtitle">
-        <div className="ttl">Новая запись {field && <span className="qe-step">{idx + 1}&nbsp;из&nbsp;{fields.length}</span>}</div>
+        <div className="qe-head-l">
+          <button type="button" className="qe-x" aria-label="Закрыть, черновик сохранится" onClick={onCancel}>✕</button>
+          <div className="ttl">Новая запись {field && <span className="qe-step">{idx + 1}&nbsp;из&nbsp;{fields.length}</span>}</div>
+        </div>
         <div className="qe-head-r">
           <TimePicker label="Время" value={at} onChange={setAt} />
-          <button type="button" className="qe-done" onClick={needGas ? onCancel : commit}>Готово</button>
+          <button type="button" className="qe-done" onClick={needGas ? onCancel : commit}>Сохранить</button>
         </div>
       </div>
+      {offer && stored && <DraftBar t={stored.t} pending onContinue={continueDraft} onDelete={deleteDraft} />}
+      <div className="qe-scroll">
       {state.mergeNote && <div className="note" style={{ marginBottom: 8 }}>{state.mergeNote}</div>}
       <form className={`qe-voice ${(voiceParsed && (Object.keys(voiceParsed.values).length || voiceParsed.unknown.length)) || dictItems.length ? 'has-result' : ''}`} onSubmit={e => { e.preventDefault(); applyVoice(voiceText, true); }}>
         <label className="qe-voice-lab" htmlFor="qe-voice">Голосом</label>
@@ -334,11 +386,12 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
                 })}
               </div>}
         </div>
-        <div className="qe-nav">
-          <button type="button" className="btn sec" onClick={clearAndNext}>не измерялось</button>
-          <button type="button" className="btn pri" onClick={next}>Далее →</button>
-        </div>
       </>}
+      </div>
+      {!needGas && field && <div className="qe-nav">
+        <button type="button" className="btn sec" onClick={clearAndNext}>не измерялось</button>
+        <button type="button" className="btn pri" onClick={next}>Далее →</button>
+      </div>}
     </div>
   </Overlay>;
 }
