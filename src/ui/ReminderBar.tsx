@@ -89,33 +89,24 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
     onAddEntry();
   };
 
+  // Одна строка. Когда пора — тёмно-синяя, нажатие открывает «Новую запись» (своей кнопки «+ Запись» нет).
+  const anchor = last ?? c.anesthesiaStartAt ?? openedAt.current;
+  const sinceMin = Math.max(0, Math.floor((now.getTime() - new Date(anchor).getTime()) / 60_000));
+  const ended = !active && enabled && (c.anesthesiaEndAt || c.stage === 'closed');
+  const text = due ? '⏱ ' + sinceMin + ' мин без записи · внести'
+    : !enabled ? '⏱ Напоминания выключены'
+    : ended ? '⏱ Напоминания выключены: анестезия окончена'
+    : active ? '⏱ Следующая запись через ' + formatCountdown(left)
+    : '⏱ Напоминания каждые ' + interval + ' мин';
   return <>
     {flash && <div className="remind-flash" aria-hidden="true" />}
-    <section className={`card remind-card ${due ? 'due' : ''}`}>
-      <div className="remind-row">
-        <button type="button" className="toggle remind-tog" onClick={toggle} aria-pressed={enabled}>
-          <span>Напоминать каждые {interval} мин</span>
-          <span className={`knob ${enabled ? 'on' : ''}`}><i /></span>
-        </button>
-      </div>
-      {active && !due && <div className="muted small" style={{ marginTop: 8 }}>
-        Следующая запись через {formatCountdown(left)}
-        {last ? '' : c.anesthesiaStartAt ? ' · отсчёт от начала анестезии' : ''}
-      </div>}
-      {due && <div className="remind-banner">
-        <div>
-          <b>Пора внести показатели</b>
-          <div className="muted small">Прошло больше {interval} мин с последней записи</div>
-        </div>
-        <div className="row" style={{ gap: 8, flexShrink: 0 }}>
-          <button type="button" className="btn sm sec" onClick={later}>Позже</button>
-          <button type="button" className="btn sm pri" onClick={add}>+ Запись</button>
-        </div>
-      </div>}
-      {active && due && !soundOn && <button type="button" className="link" style={{ marginTop: 8 }} onClick={() => { unlockReminderAudio(); setSoundOn(true); playReminderChime(0); }}>
-        Коснитесь, чтобы включить звук
-      </button>}
-      {!active && enabled && (c.anesthesiaEndAt || c.stage === 'closed') && <div className="muted small" style={{ marginTop: 8 }}>Напоминания выключены: анестезия окончена.</div>}
-    </section>
+    <div className={'remind-line' + (due ? ' due' : '')}>
+      {due
+        ? <button type="button" className="remind-line-main" onClick={add}>{text}</button>
+        : <span className="remind-line-main">{text}</span>}
+      {active && due && !soundOn && <button type="button" className="remind-line-act" onClick={() => { unlockReminderAudio(); setSoundOn(true); playReminderChime(0); }} aria-label="Включить звук напоминания" title="Включить звук">🔔̸</button>}
+      {due && <button type="button" className="remind-line-act" onClick={later}>Позже</button>}
+      <button type="button" className="remind-line-act" onClick={toggle} aria-pressed={enabled} aria-label={enabled ? 'Выключить напоминания' : 'Включить напоминания'}>{enabled ? 'выкл.' : 'вкл.'}</button>
+    </div>
   </>;
 }

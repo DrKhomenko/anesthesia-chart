@@ -703,3 +703,11 @@ tr.in-bolus td:first-child{box-shadow:inset 3px 0 0 #64d2ff}
 .bolus-strip{margin-top:10px;display:grid;gap:3px}
 .bolus-strip-row{font-size:14px;color:#d1d1d6}
 td.pbolus{font-size:9px}
+
+/* Напоминание — одна строка; когда пора внести — тёмно-синяя, нажатие открывает новую запись */
+.remind-line{display:flex;align-items:center;gap:4px;min-height:40px;padding:0 6px 0 14px;border-radius:12px;background:#111113;color:var(--mut);font-size:15px}
+.remind-line.due{background:#0b2545;color:#e8f0ff}
+.remind-line-main{flex:1 1 auto;min-width:0;text-align:left;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:40px;display:flex;align-items:center;color:inherit}
+.remind-line.due .remind-line-main{font-weight:700}
+.remind-line-act{flex:0 0 auto;min-height:36px;padding:0 10px;border-radius:9px;color:inherit;opacity:.85;font-size:14px;font-weight:600;white-space:nowrap}
+@media (max-width:600px){.remind-line{padding-left:10px;font-size:14px;gap:0}.remind-line-act{padding:0 7px;font-size:13px}}
