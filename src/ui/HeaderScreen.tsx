@@ -7,6 +7,7 @@ import { CatalogPick, LimitedField, TimePicker, Field } from './pickers';
 import { useIcuClinical } from '../sync/icuClinicalLoad';
 import { DiagnosisBlock, IcuLabsBlock, preopLabsEmpty } from './IcuClinicalUi';
 import { hasIcuLabs } from '../core/icuClinical';
+import { AsaHelpButton } from './AsaGuide';
 
 export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveState) => void }) {
   const { c, update, flush } = useCaseDraft(id, onSaved);
@@ -82,7 +83,7 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
     <div className="g">
       <section className="card"><div className="h">Статус ASA</div>
         <div className="row"><div className="seg" style={{ flex: 5 }}>{[1, 2, 3, 4, 5].map(n => <button key={n} className={c.asaClass === n ? 'on' : ''} onClick={() => update({ asaClass: n })}>{n}</button>)}</div>
-          <div className="seg" style={{ flex: 1 }}><button className={c.asaEmergency ? 'on' : ''} onClick={() => update({ asaEmergency: !c.asaEmergency })}>E</button></div></div>
+          <div className="seg" style={{ flex: 1 }}><button className={c.asaEmergency ? 'on' : ''} onClick={() => update({ asaEmergency: !c.asaEmergency })}>E</button></div><AsaHelpButton c={c} /></div>
         <div className="muted small" style={{ marginTop: 10 }}>E — экстренная операция</div></section>
       <section className="card"><div className="h">Исходные показатели
         <TimePicker label="" value={c.baselineVitals.at} onChange={iso => update({ baselineVitals: { ...c.baselineVitals, at: iso } })} cls="mini" /></div>
