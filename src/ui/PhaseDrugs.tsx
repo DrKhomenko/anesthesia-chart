@@ -8,6 +8,9 @@ import type { SaveState } from './App';
 import { requestTimerStart } from './timerStart';
 import { formatInterval, parseIntervalMin } from '../core/timers';
 import { Overlay } from './overlay';
+import { useDrugChoices } from './icuDrugChoices';
+import { icuConcLabel, isIcuDrug } from '../core/icuDrugs';
+import { normalizeDrugName } from '../core/formulary';
 
 /** Препараты одного этапа (индукция, пробуждение…) — те же строки, расчёт мг/мл и список доз, что в премедикации. */
 export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec; phase: DrugPhase; title: string; onSaved: (s: SaveState) => void; emptyText?: string }) {
@@ -49,8 +52,8 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
     setOffer(null);
   };
   const nq = q.trim().toLowerCase();
-  const filtered = drugs.filter(d => !nq || d.name.toLowerCase().includes(nq) || d.genericName.toLowerCase().includes(nq));
-  const canAddName = q.trim() && !drugs.some(d => d.name.toLowerCase() === q.trim().toLowerCase());
+  const filtered = useDrugChoices(drugs, q);
+  const canAddName = !!q.trim() && !filtered.some(d => normalizeDrugName(d.name) === normalizeDrugName(q));
   const recentFor = (drugId: string) => [...new Set(admins.filter(a => a.drugId === drugId && parseNum(a.doseValue) > 0).map(a => parseNum(a.doseValue)))];
 
   return <>
@@ -91,7 +94,7 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
         <label className="field" style={{ marginBottom: 10 }}><span className="fl">Поиск или новое название</span>
           <input autoFocus value={q} placeholder="название" onChange={e => setQ(e.target.value)} /></label>
         <div className="timelist" style={{ maxHeight: '36vh' }}>
-          {filtered.map(d => <button key={d.id} onClick={() => void addDrug(d)}>{d.name} <span className="muted small">{d.genericName}{d.defaultConcentration != null ? ` · ${fmt(d.defaultConcentration, 3)} ${CONC[d.concentrationUnit]}` : ''}</span></button>)}
+          {filtered.map(d => <button key={d.id} onClick={() => void addDrug(d)}>{d.name} <span className="muted small">{d.genericName}{d.defaultConcentration != null ? ` · ${fmt(d.defaultConcentration, 3)} ${CONC[d.concentrationUnit]}` : ''} </span>{isIcuDrug(d) && <span className="icu-tag">ОРИТ</span>}{isIcuDrug(d) && d.icuConcUnsupported ? <span className="muted small"> · {icuConcLabel(d)}</span> : null}</button>)}
           {filtered.length === 0 && !canAddName && <div className="muted" style={{ padding: 16, textAlign: 'center' }}>Справочник пуст или ничего не найдено.</div>}
         </div>
         {canAddName && <button className="btn pri" style={{ width: '100%', marginTop: 12 }} onClick={() => void addNamed(q.trim())}>+ Записать «{q.trim()}» в этот наркоз</button>}

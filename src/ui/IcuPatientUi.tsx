@@ -4,6 +4,7 @@ import type { CaseRec } from '../db/db';
 import {
   applyIcuPatient, caseFrozen, filterIcuPatients, icuLabsChanged, icuLabsFromRows, icuPatientsFromRows, keyPreopMetrics, labWhen,
   labsForCase, linkedIcuPatientId, matchIcuPatient, snapshotPatch, stale24h, type IcuLabRecord, type IcuPatientCard,
+  examForCase, examSnapshotPatch, examStale24h, examWhen, icuExamFromRows,
 } from '../core/icuReader';
 import { loadIcuRows, useIcuRows } from '../sync/icuRowsLoad';
 import { Overlay } from './overlay';
@@ -42,10 +43,18 @@ export function IcuPatientPicker({ c, update }: { c: CaseRec; update: (p: Partia
 
   // Карта, начатая по ссылке из ОРИТ: привязать пациента по id/коду (поля уже заполнены из ссылки, пустые дозаполняются).
   useEffect(() => {
-    if (frozen || c.icuPatientId || !c.icuLink || !st.rows) return;
+    if (frozen || !st.rows) return;
+    // Уже привязанная карта: дозаполнить только пустой «Диагноз» (ручной текст не трогаем).
+    if (linkedId) {
+      if (c.diagnosis.trim()) return;
+      const p = matchIcuPatient(icuPatientsFromRows(st.rows), { patientId: linkedId, code: c.icuLink?.code });
+      if (p?.problems) update({ diagnosis: p.problems });
+      return;
+    }
+    if (!c.icuLink) return;
     const p = matchIcuPatient(icuPatientsFromRows(st.rows), { patientId: c.icuLink.patientId, code: c.icuLink.code });
     if (p) update(applyIcuPatient(c, p, 'fill'));
-  }, [st.rows, c.id, frozen]);
+  }, [st.rows, c.id, frozen, linkedId, c.diagnosis]);
 
   if (frozen) return linkedId ? <div className="muted small" style={{ marginBottom: 10 }}>Пациент ОРИТ{linked?.code || c.icuLink?.code ? ` · код ${linked?.code || c.icuLink?.code}` : ''} · карта завершена, данные зафиксированы</div> : null;
   return <div className="row" style={{ marginBottom: 10, gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -104,5 +113,35 @@ export function IcuLabsSnapshotBlock({ c, update }: { c: CaseRec; update: (p: Pa
       <b className={k.arrow ? 'icu-out' : ''}>{k.value}{k.arrow ? ` ${k.arrow}` : ''}{k.unit ? <small> {k.unit}</small> : null}</b>
     </div>)}</div>}
     {labs.length > 0 && <details style={{ marginTop: 8 }}><summary className="link small">Все панели ({labs.length})</summary><Panels labs={labs} /></details>}
+  </section>;
+}
+
+/** «Последние физикальные из ОРИТ»: снимок в карте, у каждого показателя — время замера. «Исходные показатели» карты не меняются. */
+export function IcuExamBlock({ c, update }: { c: CaseRec; update: (p: Partial<CaseRec>) => void }) {
+  const frozen = caseFrozen(c);
+  const pid = linkedIcuPatientId(c);
+  const st = useIcuRows(!!pid && !frozen);
+  const live = useMemo(() => (pid && st.rows && !frozen ? icuExamFromRows(st.rows, pid) : null), [pid, st.rows, frozen]);
+
+  // Активная карта без снимка: сохранить первый снимок. Дальше — только по «Обновить из ОРИТ».
+  useEffect(() => {
+    if (frozen || !pid || !live || c.icuExamSnapshot?.patientId === pid) return;
+    const p = examSnapshotPatch(c, pid, live);
+    if (p) update(p);
+  }, [live, pid, frozen, c.icuExamSnapshot, c.id]);
+
+  if (!pid && !c.icuExamSnapshot) return null;
+  const items = examForCase(c, live);
+  const changed = !frozen && !!live && !!c.icuExamSnapshot && JSON.stringify(live) !== JSON.stringify(c.icuExamSnapshot.items);
+  const refresh = () => { if (frozen || !live || !pid) return; const p = examSnapshotPatch(c, pid, live); if (p) update(p); };
+  return <section className="card icu-labs"><div className="h">Последние физикальные из ОРИТ
+    <span className="r">{!frozen && pid && <button className="btn sm sec" disabled={!live} onClick={refresh}>Обновить из ОРИТ</button>}</span></div>
+    {items.length === 0 && <div className="muted small">{frozen ? 'Снимок физикальных из ОРИТ не сохранён.' : !st.rows ? (st.problem ? `ОРИТ недоступен: ${st.problem}` : 'Загружаю…') : 'В мониторинге ОРИТ записей этого пациента нет.'}</div>}
+    {items.length > 0 && <div className="icu-lab-grid">{items.map(it => <div key={it.key} className="icu-lab-item">
+      <span className="fl">{it.label}</span>
+      <b>{it.value}{it.unit ? <small> {it.unit}</small> : null}</b>
+      <span className="muted small">{examWhen(it.at)}{examStale24h(it.at) ? <span className="icu-stale"> &gt;24 ч</span> : null}</span>
+    </div>)}</div>}
+    <div className="muted small" style={{ marginTop: 8 }}>Время — час клетки листа ОРИТ.{frozen && c.icuExamSnapshot ? ' Снимок на момент наркоза.' : ''}{changed ? ' В ОРИТ есть новые данные.' : ''} «Исходные показатели» заполняются вручную.</div>
   </section>;
 }

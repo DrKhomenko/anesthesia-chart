@@ -13,7 +13,7 @@ import { icuSheetPdfLabel } from '../core/icuLink';
 import { useIcuClinical } from '../sync/icuClinicalLoad';
 import { BolusBands } from './BolusUi';
 import { bolusEnd, bolusLabel, bolusReviewHint, bolusStart, bolusTotalMl, bolusesAt, isBolusInfusion, liveBoluses } from '../core/fluids';
-import { labWhen } from '../core/icuReader';
+import { labWhen , examWhen } from '../core/icuReader';
 import { diagnosisView, icuLabWhen, type IcuClinical } from '../core/icuClinical';
 
 
@@ -97,6 +97,8 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       <tr><td>Осмотр</td><td>{tm(bv.at)}</td><td className="n">{v(bv.tempC)}</td><td className="n">{v(bv.hr)}</td><td className="n">{v(bv.rr)}</td><td className="n">{v(bv.spo2)}</td><td className="n">{v(bv.sys)}/{v(bv.dia)}/{v(bv.map)}</td></tr>
       <tr><td>До индукции</td><td>{tm(pv.at)}</td><td className="n">{v(pv.tempC)}</td><td className="n">{v(pv.hr)}</td><td className="n">{v(pv.rr)}</td><td className="n">{v(pv.spo2)}</td><td className="n">{v(pv.sys)}/{v(pv.dia)}/{v(pv.map)}</td></tr>
     </tbody></table>
+    {(c.icuExamSnapshot?.items.length ?? 0) > 0 && <><h2>Последние физикальные <span className="psub">(из ОРИТ, снимок)</span></h2>
+      <div>{c.icuExamSnapshot!.items.map(it => <span key={it.key} style={{ marginRight: 14 }}>{it.label}: <b>{it.value}</b>{it.unit ? ' ' + it.unit : ''} <span className="psub">{examWhen(it.at)}</span></span>)}</div></>}
     {icuLabs.length > 0 && <><h2>Анализы <span className="psub">(из ОРИТ)</span></h2>
       {icuLabs.map((l, i) => <div key={i} style={{ marginBottom: 4 }}>
         <span className="psub">{l.when}{l.panels.length ? ' · ' + [...new Set(l.panels.map(p => p.label))].join(', ') : ''}: </span>

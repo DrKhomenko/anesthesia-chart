@@ -53,6 +53,8 @@ export interface CaseRec extends Syncable {
   icuPatientId?: string;
   /** Снимок анализов из ОРИТ на момент работы с картой: завершённая карта показывает его. */
   icuLabsSnapshot?: import('../core/icuReader').IcuLabsSnapshot;
+  /** Снимок последних физикальных показателей из мониторинга ОРИТ (необязательное поле, без миграции). */
+  icuExamSnapshot?: import('../core/icuReader').IcuExamSnapshot;
 }
 export type YesNo = '' | 'yes' | 'no';
 export interface InductionData {

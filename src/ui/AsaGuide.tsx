@@ -46,13 +46,15 @@ export function AsaHelpButton({ c }: { c: CaseRec }) {
   </>;
 }
 
-/** Янтарное напоминание «ASA не указан» — не блокирует начало и ведение наркоза. */
+/** Янтарное напоминание «ASA не указан» — не блокирует начало и ведение наркоза.
+ *  Корень — один стабильный <div> (не Fragment рядом с порталом листа), поэтому плашка одна и исчезает при выбранном ASA. */
 export function AsaReminder({ c }: { c: CaseRec }) {
   const [open, setOpen] = useState(false);
-  if (!asaReminderDue(c) && !open) return null;
-  return <>
-    {asaReminderDue(c) && <button type="button" className="warn" style={{ display: 'block', width: 'calc(100% - 32px)', margin: '8px 16px 0', textAlign: 'left', minHeight: 44, cursor: 'pointer' }}
+  const due = asaReminderDue(c);
+  if (!due && !open) return null;
+  return <div className="asa-reminder-slot" style={{ flexShrink: 0 }}>
+    {due && <button type="button" className="warn" style={{ display: 'block', width: 'calc(100% - 32px)', margin: '8px 16px 0', textAlign: 'left', minHeight: 44, cursor: 'pointer', flexShrink: 0 }}
       onClick={() => setOpen(true)}>ASA не указан — выбрать</button>}
-    {open && <AsaGuideSheet c={c} onClose={() => setOpen(false)} />}
-  </>;
+    {open && due && <AsaGuideSheet c={c} onClose={() => setOpen(false)} />}
+  </div>;
 }

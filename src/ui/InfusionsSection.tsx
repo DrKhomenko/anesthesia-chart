@@ -1,3 +1,5 @@
+import { useDrugChoices } from './icuDrugChoices';
+import { isIcuDrug } from '../core/icuDrugs';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -136,7 +138,8 @@ function InfusionSheet({ caseId, draft, drugs, units, defaultLine, onCancel, onS
   const [from, setFrom] = useState(first?.from ?? new Date().toISOString());
   const [note, setNote] = useState(draft?.note ?? '');
   const [q, setQ] = useState('');
-  const filtered = infusionCatalogMatches(drugs, q);
+  const matched = useDrugChoices(drugs, q);
+  const filtered = q.trim() ? matched : [];
   const pick = (d: Drug) => { setName(d.name); setDrugId(d.id); setQ(''); };
   const commit = () => {
     const n = name.trim() || q.trim();
@@ -158,8 +161,8 @@ function InfusionSheet({ caseId, draft, drugs, units, defaultLine, onCancel, onS
         <label className="field"><span className="fl">Из справочника</span>
           <input value={q} placeholder="поиск" name="infusion-catalog-search" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={e => setQ(e.target.value)} /></label>
         {filtered.length > 0 && <div className="chipbar">
-          {filtered.slice(0, 12).map(d =>
-            <button key={d.id} type="button" className={`chip ${drugId === d.id ? 'on' : ''}`} onClick={() => pick(d)}>{d.name}</button>)}
+          {filtered.slice(0, 24).map(d =>
+            <button key={d.id} type="button" className={`chip ${drugId === d.id ? 'on' : ''}`} onClick={() => pick(d)}>{d.name}{isIcuDrug(d) ? ' · ОРИТ' : ''}</button>)}
         </div>}
         <div className="g g2">
           <Field label="Скорость" value={rate} onChange={setRate} num />

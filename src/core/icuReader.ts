@@ -116,7 +116,9 @@ export function icuPatientsFromRows(rows: readonly IcuRowLike[], today = todayKe
     out.push({
       patientId: pid, code: str(p.code, 60), name: str(p.name, 200), species: str(p.species, 40), ownerName: str(p.ownerName, 200),
       birthDate: str(p.birthDate, 10), age: icuAgeText(p, dayDate || today),
-      allergies: lastWith('allergies'), chronic: lastWith('chronic'), problems: str(last?.d.problems),
+      allergies: lastWith('allergies'), chronic: lastWith('chronic'),
+      // «Проблемы» (диагноз) переносятся в следующие сутки, но на новых сутках могут быть пустыми: берём последние сутки, где они записаны.
+      problems: (() => { for (let i = pd.length - 1; i >= 0; i--) { const v = str(pd[i].d.problems); if (v) return v; } return ''; })(),
       weightKg: w ? weightText(w.value) : '', weightAt: w ? str(w.time, 40) || str(w.createdAt, 40) : '',
       dayId: last?.id ?? '', dayDate, closed: !!last?.d.closedAt,
     });
@@ -268,6 +270,7 @@ export function applyIcuPatient(c: CaseRec, p: IcuPatientCard, mode: 'fill' | 'r
   if (c.icuPatientId !== p.patientId) patch.icuPatientId = p.patientId;
   // Другой пациент — прежний снимок анализов к нему не относится.
   if (linkedIcuPatientId(c) && linkedIcuPatientId(c) !== p.patientId && c.icuLabsSnapshot) patch.icuLabsSnapshot = undefined;
+  if (linkedIcuPatientId(c) && linkedIcuPatientId(c) !== p.patientId && c.icuExamSnapshot) patch.icuExamSnapshot = undefined;
   return patch;
 }
 
@@ -289,3 +292,87 @@ export function labsForCase(c: Pick<CaseRec, 'stage' | 'isLocked' | 'icuLabsSnap
 /** В ОРИТ появились другие анализы, чем в снимке карты. */
 export const icuLabsChanged = (c: Pick<CaseRec, 'icuLabsSnapshot'>, live: IcuLabRecord[] | null): boolean =>
   !!live && !!c.icuLabsSnapshot && JSON.stringify(live) !== JSON.stringify(c.icuLabsSnapshot.labs);
+
+// ---------- последние физикальные показатели (мониторинг ОРИТ) ----------
+/** Один показатель последнего осмотра в ОРИТ. at — время замера (начало клетки часа листа ОРИТ), ISO. */
+export interface IcuExamItem { key: string; label: string; value: string; unit: string; at: string }
+/** Снимок последних физикальных из ОРИТ, сохранённый в карте (завершённая карта показывает только его). */
+export interface IcuExamSnapshot { patientId: string; fetchedAt: string; items: IcuExamItem[] }
+
+const EXAM_ROWS: { key: string; label: string; unit: string }[] = [
+  { key: 'temp', label: 'T°', unit: '°C' }, { key: 'pulse', label: 'ЧСС', unit: '/мин' }, { key: 'rr', label: 'ЧДД', unit: '/мин' },
+  { key: 'bp', label: 'АД', unit: 'мм рт. ст.' }, { key: 'mucosa', label: 'Слизистые/СНК', unit: '' }, { key: 'glucose', label: 'Глюкоза', unit: 'ммоль/л' },
+];
+
+/** Начало клетки часа листа ОРИТ: сутки начинаются в 12:00 (местное время), клетка 0 = 12:00. */
+function slotIso(dayDate: string, slot: unknown): string {
+  const d = parseDay(dayDate); const s = Number(slot);
+  if (!d || !Number.isInteger(s) || s < 0 || s > 23) return '';
+  return new Date(d.y, d.m - 1, d.d, 12 + s, 0, 0, 0).toISOString();
+}
+
+const bpText = (v: unknown): string => {
+  if (typeof v === 'string') return v.trim();
+  const o = obj(v);
+  const sys = str(o.sys, 10), dia = str(o.dia, 10), map = str(o.map, 10);
+  const sd = sys && dia ? `${sys}/${dia}` : sys || dia;
+  return [sd, map ? `МАД ${map}` : ''].filter(Boolean).join(' · ');
+};
+const monText = (rowId: string, v: unknown): string => rowId === 'bp' ? bpText(v) : typeof v === 'string' ? v.trim().slice(0, 200) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '';
+
+/**
+ * Последние физикальные показатели пациента из мониторинга ОРИТ (events kind 'mon').
+ * В каждой клетке (сутки + строка + час) действует последняя запись; очищенная (void) клетку обнуляет.
+ * Для каждой строки — самое позднее по времени замера непустое значение. SpO₂ в листе ОРИТ не ведётся.
+ */
+export function icuExamFromRows(rows: readonly IcuRowLike[], patientId: string): IcuExamItem[] {
+  if (!patientId) return [];
+  const { days, events } = indexRows(rows);
+  const dayDate = new Map<string, string>();
+  for (const [id, d] of days) if (str(d.patientId) === patientId && !d.archivedAt) dayDate.set(id, str(d.date, 10));
+  const cell = new Map<string, Record<string, unknown>>();
+  for (const e of events) {
+    if (e.kind !== 'mon') continue;
+    const dayId = str(e.patientDayId); if (!dayDate.has(dayId)) continue;
+    const k = `${dayId}|${str(e.rowId)}|${String(e.slot ?? '')}`;
+    const cur = cell.get(k);
+    if (!cur || str(e.createdAt) >= str(cur.createdAt)) cell.set(k, e);
+  }
+  const out: IcuExamItem[] = [];
+  for (const r of EXAM_ROWS) {
+    let best: { at: string; value: string } | null = null;
+    for (const e of cell.values()) {
+      if (str(e.rowId) !== r.key || e.status === 'void') continue;
+      const value = monText(r.key, e.value); if (!value) continue;
+      const at = slotIso(dayDate.get(str(e.patientDayId)) ?? '', e.slot) || str(e.time, 40);
+      if (!at || !Number.isFinite(Date.parse(at))) continue;
+      if (!best || Date.parse(at) > Date.parse(best.at)) best = { at, value };
+    }
+    if (best) out.push({ key: r.key, label: r.label, value: best.value, unit: r.unit, at: best.at });
+  }
+  return out;
+}
+
+/** Время замера: «28.12 13:00». */
+export function examWhen(at: string): string {
+  const d = new Date(at);
+  if (!Number.isFinite(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+export const examStale24h = (at: string, now = Date.now()): boolean => { const m = Date.parse(at); return Number.isFinite(m) && now - m > 24 * 3600_000; };
+
+/** Снимок физикальных: только в незавершённую карту и только если изменился. */
+export function examSnapshotPatch(c: Pick<CaseRec, 'stage' | 'isLocked'> & { icuExamSnapshot?: IcuExamSnapshot }, patientId: string, items: IcuExamItem[], now = new Date().toISOString()): { icuExamSnapshot: IcuExamSnapshot } | null {
+  if (caseFrozen(c) || !patientId) return null;
+  const prev = c.icuExamSnapshot;
+  if (prev && prev.patientId === patientId && JSON.stringify(prev.items) === JSON.stringify(items)) return null;
+  return { icuExamSnapshot: { patientId, fetchedAt: now, items } };
+}
+
+/** Что показать: снимок этого пациента; в активной карте без снимка — текущие данные ОРИТ; в завершённой без снимка — ничего. */
+export function examForCase(c: Pick<CaseRec, 'stage' | 'isLocked' | 'icuPatientId' | 'icuLink'> & { icuExamSnapshot?: IcuExamSnapshot }, live: IcuExamItem[] | null): IcuExamItem[] {
+  const s = c.icuExamSnapshot;
+  if (s && (!linkedIcuPatientId(c) || s.patientId === linkedIcuPatientId(c))) return s.items;
+  return caseFrozen(c) ? [] : live ?? [];
+}

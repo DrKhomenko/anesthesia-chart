@@ -8,7 +8,7 @@ import { useIcuClinical } from '../sync/icuClinicalLoad';
 import { DiagnosisBlock, IcuLabsBlock, preopLabsEmpty } from './IcuClinicalUi';
 import { hasIcuLabs } from '../core/icuClinical';
 import { AsaHelpButton } from './AsaGuide';
-import { IcuLabsSnapshotBlock, IcuPatientPicker } from './IcuPatientUi';
+import { IcuExamBlock, IcuLabsSnapshotBlock, IcuPatientPicker } from './IcuPatientUi';
 import { linkedIcuPatientId } from '../core/icuReader';
 
 export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveState) => void }) {
@@ -101,6 +101,7 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
           <div>{L('МАД', 'map', c.baselineVitals.map ?? '', v => setBp('map', v))}
             <div className="muted small">{c.baselineVitals.mapManual ? 'вручную' : (c.baselineVitals.sys && c.baselineVitals.dia ? 'считается из САД и ДАД' : '')}</div></div>
         </div></section>
+      <IcuExamBlock c={c} update={update} />
       {linkedIcuPatientId(c) || c.icuLabsSnapshot ? <IcuLabsSnapshotBlock c={c} update={update} /> : <IcuLabsBlock icu={icu} />}
       {!((linkedIcuPatientId(c) ? (c.icuLabsSnapshot?.labs.length ?? 0) > 0 || hasIcuLabs(icu) : c.icuLink && hasIcuLabs(icu)) && preopLabsEmpty(c)) && <section className="card"><div className="h">Анализы перед операцией
         <TimePicker label="" value={c.preopLabs.takenAt} onChange={iso => update({ preopLabs: { ...c.preopLabs, takenAt: iso } })} /></div>
