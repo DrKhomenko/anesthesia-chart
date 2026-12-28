@@ -13,6 +13,7 @@ import { icuSheetPdfLabel } from '../core/icuLink';
 import { useIcuClinical } from '../sync/icuClinicalLoad';
 import { BolusBands } from './BolusUi';
 import { bolusEnd, bolusLabel, bolusReviewHint, bolusStart, bolusTotalMl, bolusesAt, isBolusInfusion, liveBoluses } from '../core/fluids';
+import { labWhen } from '../core/icuReader';
 import { diagnosisView, icuLabWhen, type IcuClinical } from '../core/icuClinical';
 
 
@@ -58,7 +59,10 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
   const comps = [...(r.complications ?? []), ...(r.otherComplication?.trim() ? [r.otherComplication.trim()] : [])];
   const icuLabel = icuSheetPdfLabel(c.icuLink);
   const dv = diagnosisView(c.diagnosis, icu, !!c.icuLink);
-  const icuLabs = c.icuLink && icu ? icu.labs : [];
+  // Снимок анализов ОРИТ, сохранённый в карте, важнее текущих данных ОРИТ (в завершённой карте — только он).
+  const icuLabs: { when: string; text: string; panels: { label: string; items: { code: string; value: string; unit: string; ref: string; flag: string; error: boolean }[] }[] }[] = c.icuLabsSnapshot
+    ? c.icuLabsSnapshot.labs.map(l => ({ when: labWhen(l), text: l.text, panels: l.panels.map(p => ({ label: p.label, items: p.items })) }))
+    : c.icuLink && icu ? icu.labs.map(l => ({ when: icuLabWhen(l), text: l.text, panels: l.panels.map(p => ({ label: p.analyzerLabel, items: p.items })) })) : [];
   return <div className="pdoc-page">
     <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
       <div className="pdoc-brand"><BrandPrintLogo /><div><h1>Анестезиологическая карта № {c.number}</h1><div className="psub">{clinicName}</div></div></div>
@@ -95,7 +99,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     </tbody></table>
     {icuLabs.length > 0 && <><h2>Анализы <span className="psub">(из ОРИТ)</span></h2>
       {icuLabs.map((l, i) => <div key={i} style={{ marginBottom: 4 }}>
-        <span className="psub">{icuLabWhen(l)}{l.panels.length ? ' · ' + [...new Set(l.panels.map(p => p.analyzerLabel))].join(', ') : ''}: </span>
+        <span className="psub">{l.when}{l.panels.length ? ' · ' + [...new Set(l.panels.map(p => p.label))].join(', ') : ''}: </span>
         {l.panels.length === 0 ? l.text : l.panels.flatMap(p => p.items).map(it => it.error ? it.code + ' ошибка прибора' : [it.code, it.value, it.unit, it.flag].filter(Boolean).join(' ') + (it.ref ? ' (реф. ' + it.ref + ')' : '')).join('; ')}
       </div>)}
     </>}

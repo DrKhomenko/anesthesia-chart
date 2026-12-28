@@ -49,6 +49,10 @@ export interface CaseRec extends Syncable {
   maintenanceGas?: GasId | '' | null;
   /** Связь с листом ОРИТ (если карта начата из ОРИТ). Только id и код листа — данных владельца нет. */
   icuLink?: import('../core/icuLink').IcuLink;
+  /** Пациент ОРИТ, выбранный в карте через «Из ОРИТ» (если карта не начата по ссылке из ОРИТ). */
+  icuPatientId?: string;
+  /** Снимок анализов из ОРИТ на момент работы с картой: завершённая карта показывает его. */
+  icuLabsSnapshot?: import('../core/icuReader').IcuLabsSnapshot;
 }
 export type YesNo = '' | 'yes' | 'no';
 export interface InductionData {

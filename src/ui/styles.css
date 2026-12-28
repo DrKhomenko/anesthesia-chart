@@ -735,3 +735,5 @@ td.pbolus{font-size:9px}
 label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[data-from-draft]::after,.chips[data-from-draft]::after{content:'из черновика';display:block;color:var(--mut);font-size:11px;font-weight:500;margin-top:2px}
 .plate{color:#8e8e93;font-size:8pt;font-weight:400}
 @media print{.plate{color:#666}}
+.icu-stale{display:inline-block;margin-left:4px;padding:0 6px;border-radius:6px;background:rgba(255,159,10,.16);color:#ff9f0a;font-size:12px;font-weight:600}
+.icu-out{color:#ff9f0a}

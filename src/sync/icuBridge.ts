@@ -58,7 +58,7 @@ export async function pullAllIcuRows(ops: BridgeOps, maxPages = 200): Promise<Ic
   const rows: IcuServerRow[] = [];
   for (let page = 0; page < maxPages; page++) {
     const got = await ops.pull(since, after, 1000);
-    rows.push(...got.filter(r => r.tbl === 'days' || r.tbl === 'events'));
+    rows.push(...got.filter(r => r.tbl === 'days' || r.tbl === 'events' || r.tbl === 'patients'));
     const last = got[got.length - 1] as (IcuServerRow & { server_updated_at?: string }) | undefined;
     if (got.length < 1000 || !last?.server_updated_at) break;
     since = last.server_updated_at; after = last.id;
