@@ -10,6 +10,7 @@ import { hasIcuLabs } from '../core/icuClinical';
 import { AsaHelpButton } from './AsaGuide';
 import { IcuExamBlock, IcuLabsSnapshotBlock, IcuPatientPicker } from './IcuPatientUi';
 import { linkedIcuPatientId } from '../core/icuReader';
+import { IcuStaffPick } from './IcuStaffPick';
 
 export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveState) => void }) {
   const { c, update, flush } = useCaseDraft(id, onSaved);
@@ -80,8 +81,8 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
       <section className="card"><div className="h">Аллергии и особенности</div>
         <Field label="Аллергии, особенности" value={c.allergiesNotes} onChange={u('allergiesNotes')} placeholder="Не выявлено" /></section>
       <section className="card"><div className="h">Бригада</div><div className="g g2">
-        <Field label="Хирург" value={c.surgeon} onChange={u('surgeon')} /><Field label="Ассистент" value={c.assistant} onChange={u('assistant')} />
-        <Field label="Анестезиолог" value={c.anesthesiologist} onChange={u('anesthesiologist')} /><Field label="Анестезист" value={c.anesthetist} onChange={u('anesthetist')} placeholder="можно указать позже" /></div></section>
+        <div><Field label="Хирург" value={c.surgeon} onChange={u('surgeon')} /><IcuStaffPick value={c.surgeon} onPick={u('surgeon')} /></div><div><Field label="Ассистент" value={c.assistant} onChange={u('assistant')} /><IcuStaffPick value={c.assistant} onPick={u('assistant')} /></div>
+        <div><Field label="Анестезиолог" value={c.anesthesiologist} onChange={u('anesthesiologist')} /><IcuStaffPick value={c.anesthesiologist} onPick={u('anesthesiologist')} /></div><div><Field label="Анестезист" value={c.anesthetist} onChange={u('anesthetist')} placeholder="можно указать позже" /><IcuStaffPick value={c.anesthetist} onPick={u('anesthetist')} /></div></div></section>
     </div>
     <div className="g">
       <section className="card"><div className="h">Статус ASA</div>

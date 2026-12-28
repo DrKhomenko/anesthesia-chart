@@ -1,4 +1,5 @@
 import { PushSection } from './PushSection';
+import { IcuStaffPick } from './IcuStaffPick';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, addBreed, addDrugToFormulary, CLINIC_SETTINGS_ID, type Drug, type RouteRu, type ThresholdRec, type WeightRuleRec, type ExamLabLimitRec, type Breed } from '../db/db';
@@ -84,7 +85,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
         <div className="row"><span className="muted" style={{ width: 150 }}>Контролируемый</span><div className="seg" style={{ flex: 1 }}>
           <button className={!f.controlled ? 'on' : ''} onClick={() => setF({ ...f, controlled: false })}>Нет</button><button className={f.controlled ? 'on' : ''} onClick={() => setF({ ...f, controlled: true })}>Да</button></div></div>
         <label className="field"><span className="fl">Инициалы (кто добавляет) *</span>
-          <input value={drugBy} placeholder="напр. АК" autoCapitalize="characters" onChange={e => { setDrugBy(e.target.value); setDrugErr(''); }} /></label>
+          <input value={drugBy} placeholder="напр. АК" autoCapitalize="characters" onChange={e => { setDrugBy(e.target.value); setDrugErr(''); }} /></label><IcuStaffPick mode="initials" value={drugBy} onPick={v => { setDrugBy(v); setDrugErr(''); }} />
         {drugErr && <div className="note" style={{ color: '#ff453a' }}>{drugErr}</div>}
         <button className="btn pri" disabled={!canAdd} onClick={() => void addDrug()}>+ Добавить препарат</button>
         <div className="muted small">Дозы приложение не подставляет. Концентрацию можно оставить пустой, но тогда мл не посчитаются. Опиоиды и фентанил добавлять можно.</div></div></section>

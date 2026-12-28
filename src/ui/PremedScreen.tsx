@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { IcuStaffPick } from './IcuStaffPick';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit } from '../core/logic';
@@ -261,7 +262,7 @@ export function AddDrugForm({ name, onCancel, onSaved }: { name: string; onCance
     <div className="row"><div className="seg" style={{ flex: 1 }}>{(Object.keys(DOSE) as DoseUnit[]).map(k => <button key={k} className={f.doseUnit === k ? 'on' : ''} onClick={() => setF({ ...f, doseUnit: k })}>{DOSE[k]}</button>)}</div>
       <div className="seg" style={{ flex: 1 }}>{ROUTES.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => setF({ ...f, route: r })}>{r}</button>)}</div></div>
     <label className="field"><span className="fl">Инициалы (кто добавляет) *</span>
-      <input value={f.by} placeholder="напр. АК" autoCapitalize="characters" onChange={e => { setF({ ...f, by: e.target.value }); setErr(''); }} /></label>
+      <input value={f.by} placeholder="напр. АК" autoCapitalize="characters" onChange={e => { setF({ ...f, by: e.target.value }); setErr(''); }} /></label><IcuStaffPick mode="initials" value={f.by} onPick={v => { setF({ ...f, by: v }); setErr(''); }} />
     {err && <div className="note" style={{ color: '#ff453a' }}>{err}</div>}
     <div className="row">
       <button className="btn sec" onClick={onCancel}>Отмена</button>
