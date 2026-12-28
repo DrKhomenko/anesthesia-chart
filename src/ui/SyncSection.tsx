@@ -5,6 +5,8 @@ import { countPending } from '../sync/engine';
 import { isSyncRunning, migrateSyncSettings, onSyncChange, runSync, syncSignIn, syncSignOut } from '../sync/run';
 import { describeSyncError, hostOf, SERVER_LABEL, ruRecords } from '../sync/core';
 import { transport } from '../sync/transport';
+import { takeCaseReturn } from './MissingCase';
+import { go } from './App';
 
 const fmt = (d: string) => new Date(d).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -67,6 +69,7 @@ export function SyncSection() {
     setBusy(true); setMsg(null);
     try {
       await syncSignIn(email, password, { url }); setPassword('');
+      const back = takeCaseReturn(); if (back) go(back);
       const r = await runSync({ manual: true });
       const cur = await getLocalSettings();
       setMsg(r ? `Вход выполнен. Отправлено ${r.pushed}, получено с сервера: ${r.received}${r.failed.length ? `, проблемных: ${r.failed.length}` : ''}.` : (cur.syncLastError ?? 'Вход выполнен, но синхронизация не выполнена'));

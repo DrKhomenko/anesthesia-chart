@@ -20,6 +20,7 @@ import { BrandMark } from './brand';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
 import { ANESTHESIA_CHART_URL, isGithubPagesHost } from '../core/icuLink';
+import { MissingCaseCard } from './MissingCase';
 
 export const STAGES: { key: Stage; ru: string }[] = [
   { key: 'header', ru: 'Шапка' }, { key: 'premed', ru: 'Премедикация' }, { key: 'induction', ru: 'Индукция' },
@@ -81,7 +82,7 @@ export function App() {
       {route.v === 'case' ? <nav className="steps">{STAGES.map((s, i) =>
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
         : <div style={{ marginLeft: 'auto' }} />}
-      <div className={`pill ${save === 'saving' ? 'wait' : 'ok'}`}><i /><span className="pill-full">{save === 'saving' ? 'Сохраняю…' : 'Сохранено на планшете'}</span><span className="pill-short">{save === 'saving' ? 'Сохраняю…' : 'Сохранено'}</span></div>
+      {!(route.v === 'case' && !cur) && <div className={`pill ${save === 'saving' ? 'wait' : 'ok'}`}><i /><span className="pill-full">{save === 'saving' ? 'Сохраняю…' : 'Сохранено на планшете'}</span><span className="pill-short">{save === 'saving' ? 'Сохраняю…' : 'Сохранено'}</span></div>}
       <div className="net">{online ? 'Сеть есть' : 'Нет сети'}{sync ? ` · ${sync}` : ''}</div>
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
@@ -93,7 +94,7 @@ export function App() {
     {route.v === 'list' && <CaseList />}
     {route.v === 'icu' && <IcuImportScreen />}
     {route.v === 'settings' && <SettingsScreen onSaved={setSave} />}
-    {route.v === 'case' && missing && <div className="main"><section className="card"><div className="h">Карты нет на этом устройстве</div><p className="muted">Она создана на другом устройстве или в другом окне (иконка и Safari хранят данные отдельно). Если здесь включена синхронизация, карта появится сама в течение минуты — эта страница обновится.</p><div className="bar" style={{ position: 'static', padding: 0 }}><button className="btn sec" onClick={() => go('/')}>К списку карт</button></div></section></div>}
+    {route.v === 'case' && missing && <div className="main"><MissingCaseCard id={route.id} returnTo={`/case/${route.id}/${route.stage}`} /></div>}
     {route.v === 'case' && !missing && (route.stage === 'header'
       ? <HeaderScreen key={route.id} id={route.id} onSaved={setSave} />
       : route.stage === 'premed'

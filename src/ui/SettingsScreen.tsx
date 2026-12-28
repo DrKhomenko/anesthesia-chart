@@ -5,6 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, addBreed, addDrugToFormulary, CLINIC_SETTINGS_ID, type Drug, type RouteRu, type ThresholdRec, type WeightRuleRec, type ExamLabLimitRec, type Breed } from '../db/db';
 import { PARAM_RU, PARAMS, parseNum, fmt, EXAM_LAB_PARAMS, type ConcUnit, type DoseUnit, type Species } from '../core/logic';
 import { go, type SaveState } from './App';
+import { takeCaseReturn } from './MissingCase';
 import { EquipmentSection } from './EquipmentSection';
 import { RecognitionSection } from './RecognitionSection';
 import { RecoverySettingsSection } from './RecoverySettingsSection';
@@ -166,7 +167,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   <PushSection />
   <BrandAbout />
   </div>
-  <div className="bar"><span className="muted">Изменения сохраняются сразу и попадают в историю правок</span><div style={{ flex: 1 }} /><button className="btn sec" onClick={() => go('/')}>Готово</button></div></>;
+  <div className="bar"><span className="muted">Изменения сохраняются сразу и попадают в историю правок</span><div style={{ flex: 1 }} /><button className="btn sec" onClick={() => go(takeCaseReturn() ?? '/')}>Готово</button></div></>;
 }
 
 function BreedRow({ b, onSave }: { b: Breed; onSave: (fn: () => Promise<unknown>) => void }) {

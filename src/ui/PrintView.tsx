@@ -5,6 +5,7 @@ import { computeTimeline, fmtDuration } from '../core/timeline';
 import { OffTag } from './formBits';
 import { buildSeries, drugTotals, niceRange, type Series } from '../core/report';
 import { go, goToCaseList } from './App';
+import { MissingCaseCard } from './MissingCase';
 import { formatTickGas, gasColumnLabel, resolveCaseGas } from '../core/gas';
 import { formatVolumeMl, infusionChangesText, infusionVolumeMl, liveInfusions, startedAtOf } from '../core/infusions';
 import { formatAnestheticLine, guidanceLabel, liveBlocks, sideLabel } from '../core/regional';
@@ -36,7 +37,7 @@ export function PrintView({ id }: { id: string }) {
   }, [id]);
   const icu = useIcuClinical(data?.c ?? null);
   if (!data) return <div className="pdoc">Загрузка…</div>;
-  if (!data.c) return <div className="pdoc">Карта не найдена. <button onClick={() => go('/')}>К списку</button></div>;
+  if (!data.c) return <div className="pdoc"><MissingCaseCard id={id} returnTo={`/case/${id}/print`} /></div>;
   return <div className="pdoc">
     <div className="pdoc-bar noprint">
       <button className="btn sec" onClick={() => void goToCaseList()}>Карты</button>
