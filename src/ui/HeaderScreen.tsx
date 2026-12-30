@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, uuid, addBreed, type CaseRec } from '../db/db';
 import { applyBpChange, checkWeight, checkLimit, fmt, parseNum, type Species, type ExamLabLimit } from '../core/logic';
 import { useCaseDraft } from './useCase';
+import { ServerConflictChoice } from './ServerConflictChoice';
 import { go, type SaveState } from './App';
 import { CatalogPick, LimitedField, TimePicker, Field } from './pickers';
 import { useIcuClinical } from '../sync/icuClinicalLoad';
@@ -64,6 +65,7 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
             {wClin.state === 'warn' && (wc.state === 'ok' || wc.state === 'not-configured') && <span className="lh w">{wClin.message}</span>}
             {wClin.state === 'not-configured' && c.weightKg && wc.state !== 'warn' && wc.state !== 'invalid' && <span className="lh">не настроено</span>}
           </label>
+          <ServerConflictChoice caseId={id} paths={['weightKg']} />
           <CatalogPick label="Порода" value={c.breed} onChange={u('breed')} items={breedItems} placeholder="начните вводить"
             onAdd={async name => { const r = await addBreed(c.species, name); if (r.ok || r.breed) update({ breed: r.ok ? r.breed.name : (r.breed?.name ?? name) }); }} />
           <Field label="Владелец" value={c.ownerName} onChange={u('ownerName')} />

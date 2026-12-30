@@ -19,6 +19,9 @@ export type UnsavedMark = {
   patientName?: string;
   legacy?: boolean;
   path?: string;
+  /** Pull принёс другое значение этого поля: правка врача сохранена, серверное значение лежит здесь до выбора врача. */
+  serverConflict?: boolean;
+  serverValue?: unknown;
 };
 const JOURNAL = 'anes.unsaved.';
 const marks = new Map<string, UnsavedMark>();
@@ -336,6 +339,21 @@ export function rememberCaseFields(caseId: string, patch: Record<string, unknown
       text: fieldText(path, value, at, undefined, patientName),
       payload: { caseId, field: path, value },
     });
+  }
+}
+
+/** Pull записал карту с сервера. Несохранённую правку врача он не снимает, кроме случая, когда сервер принёс то же значение. */
+export function notePulledCase(saved: Record<string, unknown> & { id: string }, prev: Record<string, unknown> | undefined) {
+  const savedLeaves = flattenLeaves(saved);
+  const prevLeaves = prev ? flattenLeaves(prev) : {};
+  for (const m of [...marks.values()]) {
+    if (m.legacy || m.entityType !== 'Case' || m.entityId !== saved.id) continue;
+    const path = m.path ?? m.field;
+    if (!path) continue;
+    const now = savedLeaves[path];
+    if (sameValue(now, m.value)) { dropMark(m.key); continue; }
+    if (prev && sameValue(prevLeaves[path], now)) continue;
+    putMark({ ...m, serverConflict: true, serverValue: now });
   }
 }
 

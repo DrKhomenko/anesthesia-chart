@@ -3,6 +3,7 @@ import { liveQuery } from 'dexie';
 import { db, saveWithAudit, type CaseRec } from '../db/db';
 import { runSync } from '../sync/run';
 import { hasTimes } from '../core/icuLink';
+import { serverSeenUnchanged, type LocalRow } from '../sync/core';
 import { beginWrite, dropMark, endWrite, flattenLeaves, readPath, rememberCaseFields, setDraftUnsaved, unsavedMarks, writePath } from './unsaved';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -78,10 +79,16 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
     }
   };
 
-  /** Более поздняя запись поля другим источником отменяет старую несохранённую правку этого поля. */
-  const stalePaths = (stored: CaseRec | undefined): string[] => stored
-    ? Object.keys(dirtyLeaves.current).filter(path => path in dirtyBase.current && !same(readPath(stored, path), dirtyBase.current[path]))
-    : [];
+  const conflictPaths = (caseId: string) => new Set(unsavedMarks()
+    .filter(m => m.serverConflict && m.entityType === 'Case' && m.caseId === caseId)
+    .map(m => m.path || m.field));
+
+  /** Более поздняя запись поля другим источником на этом устройстве отменяет старую несохранённую правку этого поля.
+   *  Запись, пришедшая с сервера (pull), правку не снимает: часы другого устройства могут спешить. */
+  const stalePaths = (stored: CaseRec | undefined): string[] => {
+    if (!stored || serverSeenUnchanged(stored as unknown as LocalRow)) return [];
+    return Object.keys(dirtyLeaves.current).filter(path => path in dirtyBase.current && !same(readPath(stored, path), dirtyBase.current[path]));
+  };
 
   const receiveStored = (stored: CaseRec, explicit?: Partial<CaseRec>) => {
     const prev = known.current;
@@ -93,6 +100,10 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
       }
     }
     const stale = new Set(stalePaths(stored));
+    // Pull: совпавшее с сервером значение правки снимаем, разошедшееся оставляем поверх серверного.
+    if (serverSeenUnchanged(stored as unknown as LocalRow)) {
+      for (const path of Object.keys(dirtyLeaves.current)) if (same(readPath(stored, path), dirtyLeaves.current[path])) stale.add(path);
+    }
     if (explicit) {
       for (const path of Object.keys(dirtyLeaves.current)) {
         if (!(path.split('.')[0] in explicit)) continue;
@@ -105,6 +116,11 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
       shown = writePath(shown, path, readPath(stored, path));
     }
     for (const [path, value] of Object.entries(dirtyLeaves.current)) shown = writePath(shown, path, value);
+    for (const m of unsavedMarks()) {
+      if (!m.serverConflict || m.entityType !== 'Case' || m.caseId !== id) continue;
+      const path = m.path || m.field;
+      if (path) shown = writePath(shown, path, m.value);
+    }
     known.current = stored;
     latest.current = shown;
     setC(shown);
@@ -122,7 +138,14 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
           const r = await db.cases.get(id);
           if (!active || !r) return;
           if (!latest.current) {
-            known.current = r; latest.current = r; setC(r);
+            known.current = r;
+            let shown = r;
+            for (const m of unsavedMarks()) {
+              if (!m.serverConflict || m.entityType !== 'Case' || m.caseId !== id) continue;
+              const path = m.path || m.field;
+              if (path) shown = writePath(shown, path, m.value);
+            }
+            latest.current = shown; setC(shown);
           } else receiveRef.current(r);
         });
       },
@@ -153,6 +176,8 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
         written = {};
         for (const [path, value] of Object.entries(dirtyLeaves.current)) {
           if (stale.some(([p]) => p === path)) continue;
+          // Пока врач не выбрал, серверное значение остаётся в базе, а правка — в отметке.
+          if (conflictPaths(current.id).has(path)) continue;
           written[path] = value;
           base = writePath(base, path, value);
         }

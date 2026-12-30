@@ -1,4 +1,5 @@
 import type { Table } from 'dexie';
+import { notePulledCase } from '../ui/unsaved';
 import { db as defaultDb, uuid, type ChartDB, type AuditEntry } from '../db/db';
 import { SYNC_TABLES, decideMerge, seenKeyOf, fromRemote, naturalKey, newer, toRemote, parseCursor, SyncHttpError, errorBrief, type Cursor, type LocalRow, type PushResult, type RemoteRow, type RemoteTable, type SyncStep, type SyncTable } from './core';
 import type { SyncClient } from './client';
@@ -148,6 +149,7 @@ async function applyRow(d: ChartDB, row: RemoteRow): Promise<{ applied: boolean;
       if (t === 'cases' && local && !hasKey(row.data, 'ownerName') && typeof local.ownerName === 'string') remote.ownerName = local.ownerName;
       // Серверное время взятой записи — её собственное updated_at; прежние отметки сервера больше не действуют.
       await tbl.put({ ...remote, serverUpdatedAt: row.updated_at, serverSeenAt: seenKeyOf(remote), serverWins: false });
+      if (t === 'cases') notePulledCase(remote, local);
       if (dec === 'applyConflict') {
         const entry: AuditEntry = { id: uuid(), caseId: (row.case_id ?? null), entityType: t, entityId: row.id, field: '*',
           oldValue: JSON.stringify(local), newValue: JSON.stringify(row.data), changedBy: 'синхронизация', changedAt: new Date().toISOString(),

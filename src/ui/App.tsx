@@ -19,6 +19,7 @@ import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
 import { listenUnsavedStorage, scanJournal, scanStoredDrafts, useQuotaMessage, useUnsavedMarks, useUnsavedNotes, useUnsavedState } from './unsaved';
 import { canRetryMark, discardUnsavedMark, retryUnsavedMark } from './unsavedRetry';
+import { ServerConflictChoice } from './ServerConflictChoice';
 import { BrandMark } from './brand';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
@@ -107,6 +108,7 @@ export function App() {
         <button type="button" className="btn sm sec" onClick={() => void discardUnsavedMark(m)}>Отбросить</button>
       </div>)}
       {unsavedNote && marks.length === 0 && legacy.length === 0 && save !== 'saving' && (route.v !== 'case' || marks.length === 0) && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}
+      {route.v === 'case' && <ServerConflictChoice caseId={route.id} />}
       {marks.length > 0 && save !== 'saving' && <div className="note unsaved-marks">{marks.map(m => <div key={m.key} className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span>{m.text}</span>
         {canRetryMark(m)

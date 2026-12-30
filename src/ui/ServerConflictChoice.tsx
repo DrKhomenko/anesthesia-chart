@@ -1,0 +1,19 @@
+import { useUnsavedMarks } from './unsaved';
+import { discardUnsavedMark, retryUnsavedMark } from './unsavedRetry';
+
+const show = (v: unknown) => v == null || v === '' ? 'пусто' : String(v);
+
+/** У поля: несохранённая правка этого iPad и другое значение, пришедшее с сервера. Выбор врача — обычная запись. */
+export function ServerConflictChoice({ caseId, paths }: { caseId: string; paths?: string[] }) {
+  const marks = useUnsavedMarks().filter(m => m.serverConflict && m.entityType === 'Case' && m.caseId === caseId
+    && (!paths || paths.includes(m.path || m.field || '')));
+  if (!marks.length) return null;
+  return <>{marks.map(m => <div key={m.key} className="note server-conflict" role="alert" style={{ marginTop: 6 }}>
+    {paths ? null : <span>{m.text} </span>}
+    <span>на этом iPad: {show(m.value)} · с сервера: {show(m.serverValue)}</span>
+    <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+      <button type="button" className="btn sm sec" onClick={() => void retryUnsavedMark(m)}>Оставить на этом iPad</button>
+      <button type="button" className="btn sm sec" onClick={() => void discardUnsavedMark(m)}>Взять с сервера</button>
+    </div>
+  </div>)}</>;
+}

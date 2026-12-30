@@ -81,6 +81,19 @@ it.each(cases)('$name: поздняя запись ($source) не затирае
       await syncOnce({ push: async () => [], pull: async table => table === 'cases' ? [row] : [] }, null);
     }
   });
+  if (f.source === 'синхронизация') {
+    // Новое правило: pull с сервера не снимает несохранённую правку, даже если запись «позже» (часы другого устройства могут спешить).
+    // В базе серверное значение, правка врача остаётся на экране и в отметке до выбора врача.
+    expect(readPath(await db.cases.get('fake-case'), f.path)).toBe(f.later);
+    const mark = unsavedMarks().find(m => m.path === f.path);
+    expect(mark).toMatchObject({ value: f.failed, serverConflict: true, serverValue: f.later });
+    expect(readPath(draft.c, f.path)).toBe(f.failed);
+    await act(async () => { draft.update({ breed: 'Тестовая порода' }); await draft.flush(); });
+    expect(await db.cases.get('fake-case')).toMatchObject({ breed: 'Тестовая порода' });
+    expect(readPath(await db.cases.get('fake-case'), f.path)).toBe(f.later);
+    expect(unsavedMarks().some(m => m.path === f.path && m.value === f.failed)).toBe(true);
+    return;
+  }
   // Если диктовка записала поверх открытой несохранённой копии то же поле, новое значение должно быть в базе.
   expect(readPath(await db.cases.get('fake-case'), f.path)).toBe(f.later);
 
