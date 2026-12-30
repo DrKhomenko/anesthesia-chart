@@ -761,7 +761,7 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 }
 
 /* iPad: вкладки карты переносятся на отдельную строку */
-@media (min-width:601px) and (max-width:1024px) and (min-height:501px){
+@media (min-width:601px) and (max-width:1799px) and (min-height:501px){
   .top:has(.steps){flex-wrap:wrap;padding-top:8px;padding-bottom:8px;gap:8px 12px}
   .top:has(.steps) .pt{min-width:120px}
   .top:has(.steps) .steps{order:5;flex:1 1 100%;margin:0;max-width:100%;flex-wrap:wrap;justify-content:center}
