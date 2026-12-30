@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { liveQuery } from 'dexie';
 import { db, saveWithAudit, type CaseRec } from '../db/db';
 import { runSync } from '../sync/run';
 import { hasTimes } from '../core/icuLink';
-import { beginWrite, endWrite, flattenLeaves, rememberCaseFields, setDraftUnsaved, unsavedMarks, writePath } from './unsaved';
+import { beginWrite, dropMark, endWrite, flattenLeaves, readPath, rememberCaseFields, setDraftUnsaved, unsavedMarks, writePath } from './unsaved';
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Текущий сброс черновика открытой карты — чтобы уйти к списку, не потеряв правку за последние 400 мс. */
 let flusher: (() => Promise<void>) | null = null;
@@ -61,22 +64,98 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   const dirtyFields = useRef<Record<string, unknown>>({});
   /** Только листья, которые врач изменил в этой вкладке: пишем их поверх свежей записи базы. */
   const dirtyLeaves = useRef<Record<string, unknown>>({});
+  /** Последняя известная запись базы и значения, от которых начаты несохранённые правки. */
+  const known = useRef<CaseRec | null>(null);
+  const dirtyBase = useRef<Record<string, unknown>>({});
+
+  const forgetDirty = (path: string) => {
+    const value = dirtyLeaves.current[path];
+    delete dirtyLeaves.current[path];
+    delete dirtyBase.current[path];
+    for (const m of unsavedMarks()) {
+      if (m.legacy || m.entityType !== 'Case' || (m.entityId ?? m.caseId) !== id) continue;
+      if ((m.path ?? m.field) === path && same(m.value, value)) dropMark(m.key);
+    }
+  };
+
+  /** Более поздняя запись поля другим источником отменяет старую несохранённую правку этого поля. */
+  const stalePaths = (stored: CaseRec | undefined): string[] => stored
+    ? Object.keys(dirtyLeaves.current).filter(path => path in dirtyBase.current && !same(readPath(stored, path), dirtyBase.current[path]))
+    : [];
+
+  const receiveStored = (stored: CaseRec, explicit?: Partial<CaseRec>) => {
+    const prev = known.current;
+    let shown = latest.current ?? stored;
+    if (prev) {
+      const a = flattenLeaves(prev), b = flattenLeaves(stored);
+      for (const path of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        if (!same(a[path], b[path])) shown = writePath(shown, path, b[path]);
+      }
+    }
+    const stale = new Set(stalePaths(stored));
+    if (explicit) {
+      for (const path of Object.keys(dirtyLeaves.current)) {
+        if (!(path.split('.')[0] in explicit)) continue;
+        // При повторе или отбрасывании остальные несохранённые поля передаются со своими значениями.
+        if (same(readPath(explicit, path), readPath(stored, path))) stale.add(path);
+      }
+    }
+    for (const path of stale) {
+      forgetDirty(path);
+      shown = writePath(shown, path, readPath(stored, path));
+    }
+    for (const [path, value] of Object.entries(dirtyLeaves.current)) shown = writePath(shown, path, value);
+    known.current = stored;
+    latest.current = shown;
+    setC(shown);
+  };
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
-  useEffect(() => { db.cases.get(id).then(r => { if (r) { latest.current = r; setC(r); } }); }, [id]);
+  const receiveRef = useRef(receiveStored);
+  receiveRef.current = receiveStored;
+  useEffect(() => {
+    let active = true;
+    const sub = liveQuery(() => db.cases.get(id)).subscribe({
+      next: () => {
+        void serializeCaseWrites(async () => {
+          if (!active) return;
+          const r = await db.cases.get(id);
+          if (!active || !r) return;
+          if (!latest.current) {
+            known.current = r; latest.current = r; setC(r);
+          } else receiveRef.current(r);
+        });
+      },
+      error: () => {
+        // Если наблюдение недоступно, карта всё равно должна открыться; следующая запись проверит базу.
+        void db.cases.get(id).then(r => {
+          if (active && r && !latest.current) { known.current = r; latest.current = r; setC(r); }
+        });
+      },
+    });
+    return () => { active = false; sub.unsubscribe(); };
+  }, [id]);
   const flush = () => serializeCaseWrites(flushNow);
   const flushNow = async () => {
     window.clearTimeout(timer.current); timer.current = undefined;
     if (!latest.current) return;
     const token = beginWrite('case-flush:' + id);
-    let saved;
+    let saved: CaseRec;
+    let written: Record<string, unknown> = {};
+    let stale: [string, unknown][] = [];
     try {
       saved = await db.transaction('rw', db.cases, db.audit, async () => {
         const current = latest.current!;
         const stored = await db.cases.get(current.id);
         const ids = stored?.savedDraftIds ? [...new Set([...stored.savedDraftIds, ...(current.savedDraftIds ?? [])])] : current.savedDraftIds;
         let base: CaseRec = stored ?? current;
-        for (const [path, value] of Object.entries(dirtyLeaves.current)) base = writePath(base, path, value);
+        stale = stalePaths(stored).map(path => [path, dirtyLeaves.current[path]]);
+        written = {};
+        for (const [path, value] of Object.entries(dirtyLeaves.current)) {
+          if (stale.some(([p]) => p === path)) continue;
+          written[path] = value;
+          base = writePath(base, path, value);
+        }
         return saveWithAudit(db.cases, 'Case', ids ? { ...base, savedDraftIds: ids } : base, { caseId: current.id });
       });
     } catch (e) {
@@ -84,7 +163,13 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
       throw e;
     }
     endWrite(token, true);
-    if (!timer.current) { dirtyFields.current = {}; dirtyLeaves.current = {}; }
+    for (const [path, value] of stale) {
+      if (path in dirtyLeaves.current && same(dirtyLeaves.current[path], value)) forgetDirty(path);
+      else if (path in dirtyLeaves.current) dirtyBase.current[path] = readPath(saved, path);
+    }
+    known.current = saved;
+    for (const path of Object.keys(written)) dirtyBase.current[path] = readPath(saved, path);
+    if (!timer.current) { dirtyFields.current = {}; dirtyLeaves.current = {}; dirtyBase.current = {}; }
     // Экран подтягивает свежую запись базы; свои ещё не записанные правки и отметки остаются сверху.
     let shown: CaseRec = saved;
     for (const [path, value] of Object.entries(dirtyLeaves.current)) shown = writePath(shown, path, value);
@@ -104,7 +189,7 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   useEffect(() => {
     const persist = () => {
       if (!timer.current || !latest.current) return;
-      rememberCaseFields(id, dirtyFields.current, undefined, latest.current.patientName);
+      rememberCaseFields(id, dirtyLeaves.current, undefined, latest.current.patientName);
       void flushRef.current();
     };
     window.addEventListener('pagehide', persist);
@@ -130,7 +215,10 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
     const prevLeaves = flattenLeaves(before);
     const nextLeaves = flattenLeaves(latest.current);
     for (const path of Object.keys(flattenLeaves(patch))) {
-      if (JSON.stringify(prevLeaves[path] ?? null) !== JSON.stringify(nextLeaves[path] ?? null)) dirtyLeaves.current[path] = nextLeaves[path];
+      if (JSON.stringify(prevLeaves[path] ?? null) !== JSON.stringify(nextLeaves[path] ?? null)) {
+        dirtyLeaves.current[path] = nextLeaves[path];
+        dirtyBase.current[path] = readPath(known.current ?? before, path);
+      }
     }
     rememberCaseFields(id, patch as Record<string, unknown>, before as unknown as Record<string, unknown>, before.patientName);
     window.clearTimeout(timer.current); timer.current = window.setTimeout(() => { void flushRef.current(); }, 400);
@@ -142,7 +230,8 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
     const read = (caseId: string) => latest.current?.id === caseId ? latest.current : undefined;
     const apply = (caseId: string, patch: Partial<CaseRec>, saved: CaseRec) => {
       if (latest.current?.id !== caseId) return;
-      latest.current = { ...latest.current, ...patch, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
+      receiveRef.current(saved, patch);
+      latest.current = { ...latest.current!, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
       setC(latest.current);
     };
     openReader = read; openApplier = apply;
