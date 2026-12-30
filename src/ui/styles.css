@@ -790,3 +790,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 @media print{
   :root,:root.dark{--brand:#000;--brand-fg:#fff}
 }
+
+/* iPad, портрет: колонки карты идут друг под другом */
+@media screen and (min-width:601px) and (max-width:1023px){
+  .cols.cols-premed{grid-template-columns:minmax(0,1fr)}
+}
