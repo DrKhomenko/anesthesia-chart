@@ -1,9 +1,10 @@
-import { normalizeUrl, SyncHttpError, SyncStepError, type RemoteRow, type RemoteTable, type SyncStep } from './core';
+import { normalizeUrl, SyncHttpError, SyncStepError, type PushResult, type RemoteRow, type RemoteTable, type SyncStep } from './core';
 
 export interface Session { accessToken: string; refreshToken: string; expiresAt: number }
 export interface SyncClient {
   /** Возвращает «tbl:id» строк, которые сервер отклонил, потому что у него версия позже. */
-  push(rows: RemoteRow[]): Promise<string[]>;
+  /** Отклонённые «tbl:id». Сервер 1.5.2 добавляет results — кладём их свойством массива, старые серверы и тестовые клиенты отдают просто массив. */
+  push(rows: RemoteRow[]): Promise<string[] & { results?: PushResult[] }>;
   pull(table: RemoteTable, since: string | null, limit: number): Promise<RemoteRow[]>;
 }
 
@@ -46,7 +47,9 @@ export function icuClient(url: string, accessToken: string): SyncClient {
     async push(rows) {
       if (!rows.length) return [];
       const res = await send(`${base}/anesthesia/sync/push`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) }, 'push');
-      return Array.isArray(res?.rejected) ? res.rejected.map(String) : [];
+      const rejected: string[] & { results?: PushResult[] } = Array.isArray(res?.rejected) ? res.rejected.map(String) : [];
+      if (Array.isArray(res?.results)) rejected.results = res.results;
+      return rejected;
     },
     async pull(table, since, limit) {
       const q = new URLSearchParams({ kind: table, limit: String(limit) });

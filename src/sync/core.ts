@@ -4,7 +4,16 @@ export type SyncTable = typeof SYNC_TABLES[number];
 export type RemoteTable = 'cases' | 'records';
 export const remoteTableOf = (t: SyncTable): RemoteTable => (t === 'cases' ? 'cases' : 'records');
 
-export interface LocalRow { id: string; updatedAt: string; version: number; deviceId: string; deletedAt?: string | null; syncState?: string; [k: string]: unknown }
+export interface LocalRow {
+  id: string; updatedAt: string; version: number; deviceId: string; deletedAt?: string | null; syncState?: string; [k: string]: unknown;
+  /** icu-sync 1.5.2: время этой правки на сервере (effective_updated_at), если часы устройства были впереди. Исходный updatedAt не меняется. */
+  serverUpdatedAt?: string;
+  /** updatedAt|version локальной записи, к которой относятся serverUpdatedAt и serverWins: правка после этого делает их недействительными. */
+  serverSeenAt?: string;
+  /** Сервер сообщил, что его текущая запись другая (повтор с другим stored или rejected): при pull взять серверную, если локальную не правили. */
+  serverWins?: boolean;
+}
+export interface PushResult { tbl: string; id: string; status: 'stored' | 'duplicate' | 'rejected'; client_updated_at?: string; effective_updated_at?: string; stored?: RemoteRow }
 export interface RemoteRow {
   tbl: SyncTable; id: string; case_id: string | null; data: Record<string, unknown>;
   updated_at: string; version: number; device_id: string; deleted_at: string | null; server_updated_at?: string;
@@ -18,11 +27,18 @@ export function newer(a: { updatedAt: string; version: number; deviceId: string 
   return a.deviceId === b.deviceId ? 0 : a.deviceId > b.deviceId ? 1 : -1;
 }
 
+const seenKey = (l: LocalRow) => l.updatedAt + '|' + l.version;
+/** Локальную запись не правили с тех пор, как сервер сообщил своё время или свою версию. */
+export const serverSeenUnchanged = (l: LocalRow) => l.serverSeenAt === seenKey(l);
+export const seenKeyOf = seenKey;
 export type MergeDecision = 'insert' | 'apply' | 'applyConflict' | 'keepLocal' | 'same';
 /** Что делать с пришедшей с сервера строкой. applyConflict — локальная неотправленная правка старее серверной: берём серверную, локальную кладём в историю. */
 export function decideMerge(local: LocalRow | undefined, remote: { updatedAt: string; version: number; deviceId: string }): MergeDecision {
   if (!local) return 'insert';
-  const cmp = newer(remote, local);
+  if (local.serverWins && serverSeenUnchanged(local)) return local.syncState === 'pending' ? 'applyConflict' : 'apply';
+  // Часы устройства были впереди: сравниваем серверное время нашей правки, а не её исходное время из будущего.
+  const mine = local.serverUpdatedAt && serverSeenUnchanged(local) ? { ...local, updatedAt: local.serverUpdatedAt } : local;
+  const cmp = newer(remote, mine);
   if (cmp === 0) return 'same';
   if (cmp < 0) return 'keepLocal';
   return local.syncState === 'pending' ? 'applyConflict' : 'apply';
@@ -36,7 +52,7 @@ export function jsonSafe<T>(v: T): T {
     return val;
   }));
 }
-const LOCAL_ONLY = new Set(['syncState']);
+const LOCAL_ONLY = new Set(['syncState', 'serverUpdatedAt', 'serverSeenAt', 'serverWins']);
 /** Поля, которые не уходят на сервер никогда. С 10.12.2026 (решение Александра) пусто: ownerName карт синхронизируется
  *  (сервер icu-sync 1.2.0 хранит его; сервер 1.1.0 его отбрасывает — тогда клиент не даёт затереть своего владельца, см. engine). */
 export const NEVER_SENT: Partial<Record<SyncTable, readonly string[]>> = {};
@@ -55,7 +71,9 @@ export function fromRemote(r: RemoteRow): LocalRow {
   // Старые записи без поля владельца: подставляем пустую строку, чтобы поле всегда было строкой.
   const blank: Record<string, unknown> = r.tbl === 'cases' ? { ownerName: '' } : {};
   for (const f of NEVER_SENT[r.tbl] ?? []) blank[f] = '';
-  return { ...blank, ...(r.data as LocalRow), id: r.id, updatedAt: r.updated_at, version: r.version, deviceId: r.device_id, deletedAt: r.deleted_at, syncState: 'synced' };
+  const data = { ...(r.data as LocalRow) };
+  for (const k of LOCAL_ONLY) delete data[k];
+  return { ...blank, ...data, id: r.id, updatedAt: r.updated_at, version: r.version, deviceId: r.device_id, deletedAt: r.deleted_at, syncState: 'synced' };
 }
 
 /** Курсор забора: отдельно для cases и records. */

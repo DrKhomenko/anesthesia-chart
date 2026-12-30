@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { db as defaultDb, uuid, type ChartDB, type AuditEntry } from '../db/db';
-import { SYNC_TABLES, decideMerge, fromRemote, naturalKey, newer, toRemote, parseCursor, SyncHttpError, errorBrief, type Cursor, type LocalRow, type RemoteRow, type RemoteTable, type SyncStep, type SyncTable } from './core';
+import { SYNC_TABLES, decideMerge, seenKeyOf, fromRemote, naturalKey, newer, toRemote, parseCursor, SyncHttpError, errorBrief, type Cursor, type LocalRow, type PushResult, type RemoteRow, type RemoteTable, type SyncStep, type SyncTable } from './core';
 import type { SyncClient } from './client';
 
 export interface FailedItem { key: string; step: SyncStep; error: string }
@@ -27,21 +27,25 @@ export async function queueAllForSend(d: ChartDB = defaultDb): Promise<number> {
 }
 
 /** Отправка пачки. Если сервер отклонил пачку из-за одной плохой записи (HTTP 400/413), делим пополам: хорошие уходят, плохая остаётся в очереди и попадает в failed. */
-async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], failed: FailedItem[]): Promise<{ sent: LocalRow[]; rejected: Set<string> }> {
+async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], failed: FailedItem[]): Promise<{ sent: LocalRow[]; rejected: Set<string>; results?: PushResult[] }> {
   const remote: RemoteRow[] = []; const ok: LocalRow[] = [];
   for (const r of chunk) {
     try { remote.push(toRemote(t, r)); ok.push(r); } catch (e) { failed.push({ key: `${t}:${r.id}`, step: 'push', error: errorBrief(e) }); }
   }
   if (!remote.length) return { sent: [], rejected: new Set() };
+  let results: PushResult[] | undefined;
   try {
-    return { sent: ok, rejected: new Set(await client.push(remote)) };
+    const rej = await client.push(remote);
+    // results идут в том же порядке, что строки запроса.
+    results = Array.isArray(rej.results) && rej.results.length === remote.length ? rej.results : undefined;
+    return { sent: ok, rejected: new Set(rej), results };
   } catch (e) {
     const h = e instanceof SyncHttpError ? e : null;
     if (!h || (h.status !== 400 && h.status !== 413 && h.status !== 422)) throw e;
     if (ok.length === 1) { failed.push({ key: `${t}:${ok[0].id}`, step: 'push', error: `HTTP ${h.status}: ${h.message}`.slice(0, 200) }); return { sent: [], rejected: new Set() }; }
     const mid = Math.ceil(ok.length / 2);
     const a = await pushChunk(client, t, ok.slice(0, mid), failed), b = await pushChunk(client, t, ok.slice(mid), failed);
-    return { sent: [...a.sent, ...b.sent], rejected: new Set([...a.rejected, ...b.rejected]) };
+    return { sent: [...a.sent, ...b.sent], rejected: new Set([...a.rejected, ...b.rejected]), results: a.results && b.results ? [...a.results, ...b.results] : undefined };
   }
 }
 
@@ -49,23 +53,42 @@ async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], fa
 export async function syncOnce(client: SyncClient, cursorStr: string | null | undefined, d: ChartDB = defaultDb): Promise<SyncResult> {
   let pushed = 0, pulled = 0, received = 0, conflicts = 0;
   const failed: FailedItem[] = [];
+  let fullPull = false;
   for (const t of SYNC_TABLES) {
     const pending = await tableOf(d, t).filter(r => r.syncState === 'pending').toArray();
     for (let i = 0; i < pending.length; i += BATCH) {
-      const { sent, rejected } = await pushChunk(client, t, pending.slice(i, i + BATCH), failed);
+      const { sent, rejected, results } = await pushChunk(client, t, pending.slice(i, i + BATCH), failed);
       await d.transaction('rw', tableOf(d, t), async () => {
-        for (const r of sent) {
+        for (const [n, r] of sent.entries()) {
+          const cur = await tableOf(d, t).get(r.id);
+          // Пока шла отправка, запись могла измениться — тогда она остаётся в очереди, ответ сервера к ней уже не относится.
+          const unchanged = !!cur && cur.updatedAt === r.updatedAt && cur.version === r.version;
+          const res = results?.[n];
+          if (res && unchanged) {
+            const seen = { serverSeenAt: seenKeyOf(r) };
+            // Повтор, при котором на сервере уже другая запись (более поздняя правка или удаление), — не успех: берём серверную при pull.
+            const other = res.status === 'duplicate' && !!res.stored && differs(toRemote(t, r), res.stored);
+            if (res.status === 'rejected' || other) {
+              await tableOf(d, t).update(r.id, { ...seen, serverWins: true, syncState: 'pending' } as never);
+              fullPull = true;
+              continue;
+            }
+            if (res.status === 'stored' || res.status === 'duplicate') {
+              const eff = res.effective_updated_at;
+              await tableOf(d, t).update(r.id, { ...seen, syncState: 'synced', serverWins: false, ...(eff && Date.parse(eff) !== Date.parse(r.updatedAt) ? { serverUpdatedAt: eff } : {}) } as never);
+              continue;
+            }
+          }
           // Отклонённая сервером (там правка позже) остаётся pending — при заборе станет конфликтом и попадёт в историю.
           if (rejected.has(`${t}:${r.id}`)) continue;
-          const cur = await tableOf(d, t).get(r.id);
-          // Пока шла отправка, запись могла измениться — тогда она остаётся в очереди.
-          if (cur && cur.updatedAt === r.updatedAt && cur.version === r.version) await tableOf(d, t).update(r.id, { syncState: 'synced' } as never);
+          if (unchanged) await tableOf(d, t).update(r.id, { syncState: 'synced' } as never);
         }
       });
       pushed += sent.length;
     }
   }
-  const cursor = parseCursor(cursorStr);
+  // Серверная версия могла остаться позади курсора — забираем всё заново.
+  const cursor = fullPull ? { cases: null, records: null } : parseCursor(cursorStr);
   for (const rt of ['cases', 'records'] as RemoteTable[]) {
     for (;;) {
       const rows = await client.pull(rt, cursor[rt], 500);
@@ -86,6 +109,13 @@ export async function syncOnce(client: SyncClient, cursorStr: string | null | un
     }
   }
   return { pushed, pulled, received, conflicts, failed, cursor };
+}
+
+/** Текущая запись сервера отличается от отправленной: другие данные, другое удаление, другое устройство или версия. Время не сравниваем: сервер мог его сдвинуть. */
+function differs(sent: RemoteRow, stored: RemoteRow): boolean {
+  const strip = (x: unknown) => JSON.stringify(x ?? null);
+  return sent.device_id !== stored.device_id || (sent.version ?? 1) !== (stored.version ?? 1) || (sent.deleted_at ?? null) !== (stored.deleted_at ?? null)
+    || strip(sent.data) !== strip(stored.data);
 }
 
 async function applyRow(d: ChartDB, row: RemoteRow): Promise<{ applied: boolean; conflict: boolean }> {
@@ -116,7 +146,8 @@ async function applyRow(d: ChartDB, row: RemoteRow): Promise<{ applied: boolean;
       // Владелец синхронизируется. Но если в пришедшей записи ключа ownerName нет вовсе (её записал старый клиент или старый сервер 1.1.0
       // вырезал поле), это не «владелец очищен» — свой владелец остаётся. Явное ownerName: '' с другого устройства очищает поле.
       if (t === 'cases' && local && !hasKey(row.data, 'ownerName') && typeof local.ownerName === 'string') remote.ownerName = local.ownerName;
-      await tbl.put(remote);
+      // Серверное время взятой записи — её собственное updated_at; прежние отметки сервера больше не действуют.
+      await tbl.put({ ...remote, serverUpdatedAt: row.updated_at, serverSeenAt: seenKeyOf(remote), serverWins: false });
       if (dec === 'applyConflict') {
         const entry: AuditEntry = { id: uuid(), caseId: (row.case_id ?? null), entityType: t, entityId: row.id, field: '*',
           oldValue: JSON.stringify(local), newValue: JSON.stringify(row.data), changedBy: 'синхронизация', changedAt: new Date().toISOString(),
