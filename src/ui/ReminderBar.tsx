@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getLocalSettings, updateLocalSettings, type CaseRec, type LocalSettings } from '../db/db';
 import {
   formatCountdown, isReminderDue, lastVitalsAt, msUntilDue, normalizeReminderInterval,
   reminderActive, snoozeUntil,
 } from '../core/reminder';
-import { holdWakeLock, playReminderChime, reminderAudioReady, unlockReminderAudio } from './reminderAudio';
+import { holdWakeLock, playReminderChime, reminderAudioReady, subscribeReminderAudio, unlockReminderAudio } from './reminderAudio';
 
 export function ReminderBar({ c, ticks, onAddEntry }: {
   c: CaseRec;
@@ -15,11 +15,11 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
   const [now, setNow] = useState(() => new Date());
   const [snooze, setSnooze] = useState<string | null>(null);
   const [flash, setFlash] = useState(false);
-  const [soundOn, setSoundOn] = useState(false);
+  const soundOn = useSyncExternalStore(subscribeReminderAudio, reminderAudioReady);
   const openedAt = useRef(new Date().toISOString());
   const wasDue = useRef(false);
 
-  useEffect(() => { void getLocalSettings().then(s => { setLoc(s); setSoundOn(reminderAudioReady()); }); }, []);
+  useEffect(() => { void getLocalSettings().then(s => { setLoc(s); }); }, []);
   useEffect(() => {
     const i = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(i);
@@ -68,8 +68,6 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
   const persist = async (patch: Partial<LocalSettings>, unlock = false) => {
     if (unlock) {
       unlockReminderAudio();
-      setSoundOn(reminderAudioReady());
-      window.setTimeout(() => setSoundOn(reminderAudioReady()), 200);
     }
     const next = await updateLocalSettings(patch);
     setLoc(next);
@@ -85,7 +83,6 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
   };
   const add = () => {
     unlockReminderAudio();
-    setSoundOn(reminderAudioReady());
     onAddEntry();
   };
 
@@ -104,7 +101,7 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
       {due
         ? <button type="button" className="remind-line-main" onClick={add}>{text}</button>
         : <span className="remind-line-main">{text}</span>}
-      {active && due && !soundOn && <button type="button" className="remind-line-act" onClick={() => { unlockReminderAudio(); setSoundOn(true); playReminderChime(0); }} aria-label="Включить звук напоминания" title="Включить звук">🔔̸</button>}
+      {active && due && !soundOn && <button type="button" className="remind-line-act" onClick={() => { unlockReminderAudio(); playReminderChime(0); }} aria-label="Включить звук напоминания" title="Включить звук">🔔̸</button>}
       {due && <button type="button" className="remind-line-act" onClick={later}>Позже</button>}
       <button type="button" className="remind-line-act" onClick={toggle} aria-pressed={enabled} aria-label={enabled ? 'Выключить напоминания' : 'Включить напоминания'}>{enabled ? 'выкл.' : 'вкл.'}</button>
     </div>

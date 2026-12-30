@@ -16,6 +16,14 @@ let wake: WakeLockSentinel | null = null;
 let element: HTMLAudioElement | null = null;
 let chimeUrl: string | null = null;
 let unlocked = false;
+let webFailed = false;
+let playSeq = 0;
+const listeners = new Set<() => void>();
+function notify() { for (const l of listeners) l(); }
+export function subscribeReminderAudio(l: () => void): () => void {
+  listeners.add(l);
+  return () => { listeners.delete(l); };
+}
 let installed = false;
 
 function AC(): typeof AudioContext | undefined {
@@ -90,7 +98,7 @@ async function playSilentBuffer(c: AudioContext): Promise<void> {
 
 export function reminderAudioReady(): boolean {
   const elOk = !!element && unlocked;
-  return elOk || (!!ctx && ctx.state === 'running');
+  return elOk || (!!ctx && ctx.state === 'running' && !webFailed);
 }
 
 /** Вызывать из жеста: Safari не даёт звук без касания. Повторно — после ухода вкладки в фон. */
@@ -107,29 +115,40 @@ export async function unlockReminderAudioAsync(): Promise<boolean> {
         ctx = new Ctor();
         ctx.addEventListener('statechange', () => {
           if (ctx && (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted')) unlocked = false;
+          notify();
         });
       }
       if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') await ctx.resume();
       await playSilentBuffer(ctx);
+      if (ctx.state === 'running') webFailed = false;
     }
   } catch { /* Web Audio недоступен — остаётся <audio> */ }
 
-  const el = ensureElement();
-  if (el) {
-    try {
-      el.muted = true;
-      el.volume = 0;
-      el.currentTime = 0;
-      const p = el.play();
-      if (p) await p.catch(() => undefined);
-      el.pause();
-      el.currentTime = 0;
-      el.muted = false;
-      el.volume = 1;
-    } catch { /* понадобится следующий жест */ }
-  }
-  unlocked = (!!ctx && ctx.state === 'running') || !!el;
-  return unlocked;
+  try {
+    const el = ensureElement();
+    if (el) {
+      const seq = ++playSeq;
+      try {
+        el.muted = true;
+        el.volume = 0;
+        el.currentTime = 0;
+        const p = el.play();
+        let ok = true;
+        if (p) await p.catch(() => { ok = false; });
+        if (seq === playSeq) {
+          unlocked = ok;
+          el.pause();
+          el.currentTime = 0;
+          el.muted = false;
+          el.volume = 1;
+        }
+      } catch {
+        if (seq === playSeq) unlocked = false;
+      }
+    } else unlocked = false;
+  } catch { unlocked = false; }
+  notify();
+  return reminderAudioReady();
 }
 
 function playWebChime(c: AudioContext): void {
@@ -158,17 +177,35 @@ export function playReminderChime(minIntervalMs = 25_000): void {
   lastChime = now;
   preferPlaybackSession();
   if (ctx && ctx.state === 'running') {
-    try { playWebChime(ctx); } catch { /* fallback ниже */ }
+    try { playWebChime(ctx); webFailed = false; } catch { webFailed = true; /* fallback ниже */ }
   }
-  const el = ensureElement();
-  if (el) {
-    try {
+  const seq = ++playSeq;
+  const failed = () => {
+    if (seq !== playSeq) return;
+    unlocked = false;
+    notify();
+    if (!reminderAudioReady()) unlockReminderAudio();
+  };
+  try {
+    const el = ensureElement();
+    if (el) {
       el.muted = false;
       el.volume = 1;
       el.currentTime = 0;
-      void el.play()?.catch(() => { if (ctx?.state !== 'running') unlockReminderAudio(); });
-    } catch { /* ignore */ }
-  }
+      const p = el.play();
+      if (p) {
+        void p.then(() => {
+          if (seq === playSeq) { unlocked = true; notify(); }
+        }, () => {
+          if (seq !== playSeq) return;
+          unlocked = false;
+          notify();
+          if (ctx?.state !== 'running') unlockReminderAudio();
+        });
+      } else { unlocked = true; notify(); }
+    } else { unlocked = false; notify(); }
+  } catch { failed(); }
+  notify();
 }
 
 /** Первое любое касание страницы разблокирует звук; после возврата на вкладку — повторная попытка. */
