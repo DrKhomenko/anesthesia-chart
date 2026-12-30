@@ -47,8 +47,9 @@ export interface QuickDictation {
   save: (items: DictItem[], phase: DrugPhase, at: string, draftId?: string) => Promise<void>;
 }
 
-export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChange, dictation }: {
+export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChange, dictation, onDraftDropped }: {
   state: QuickEntryState;
+  onDraftDropped?: () => void;
   caseId?: string;
   onCancel: () => void;
   onConfirm: (patch: Partial<VitalFields>, at: string, gasReplacement?: string, draftId?: string) => void | Promise<void>;
@@ -357,7 +358,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
     }
     setOffer(false);
   };
-  const deleteDraft = () => { clearQeDraft(draftKey); setOffer(false); };
+  const deleteDraft = () => { clearQeDraft(draftKey); setOffer(false); onDraftDropped?.(); };
 
   const ghost = !!field && fieldTouch === 'untouched' && raw === '' && prevText !== '' && !autoMap;
   const display = field ? (autoMap ? (fmt(calcMap(effSys, effDia) as number, 0) || effective || '—') : (effective || '—')) : '';

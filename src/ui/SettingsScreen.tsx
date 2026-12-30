@@ -20,10 +20,10 @@ const CONC: Record<ConcUnit, string> = { 'mg/ml': 'мг/мл', 'mcg/ml': 'мкг
 const DOSE: Record<DoseUnit, string> = { 'mg/kg': 'мг/кг', 'mcg/kg': 'мкг/кг' };
 const num = (v: string) => { const n = parseNum(v); return v.trim() === '' ? null : Number.isFinite(n) ? n : undefined; };
 
-function NumCell({ value, onSave, onEdit }: { value: number | null; onSave: (v: number | null) => void; onEdit?: () => void }) {
+function NumCell({ value, onSave, onEdit }: { value: number | null; onSave: (v: number | null) => void; onEdit?: (v: number | null | undefined) => void }) {
   const [t, setT] = useState(value == null ? '' : fmt(value, 3)); const n = num(t);
   return <input className="tin" inputMode="decimal" value={t} placeholder="не задано" style={n === undefined ? { boxShadow: 'inset 0 0 0 2px #ff453a' } : undefined}
-    onChange={e => { setT(e.target.value); onEdit?.(); }} onBlur={() => { if (n !== undefined && n !== value) onSave(n); }} />;
+    onChange={e => { setT(e.target.value); onEdit?.(num(e.target.value)); }} onBlur={() => { if (n !== undefined && n !== value) onSave(n); }} />;
 }
 
 export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void }) {
@@ -41,8 +41,9 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   const concN = num(f.conc);
   const minN = num(f.minDose); const maxN = num(f.maxDose);
   const canAdd = f.name.trim() !== '' && concN !== undefined && (concN == null || concN > 0) && minN !== undefined && maxN !== undefined && initialsOk(drugBy);
-  const save = async (fn: () => Promise<unknown>) => { onSaved('saving'); await fn(); onSaved('saved'); };
-  const [limErrors, setLimErrors] = useState<Record<string, { message: string; retry: () => Promise<void> }>>({});
+  const unsavedLims = useRef(0);
+  const save = async (fn: () => Promise<unknown>) => { onSaved('saving'); await fn(); onSaved(unsavedLims.current > 0 ? 'failed' : 'saved'); };
+  const [limErrors, setLimErrors] = useState<Record<string, { message: string; retry: (() => Promise<void>) | null }>>({});
   const addDrug = async () => {
     if (!initialsOk(drugBy)) { setDrugErr(INITIALS_REQUIRED); return; }
     onSaved('saving');
@@ -54,12 +55,18 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   };
   const setTh = (t: ThresholdRec, k: 'low' | 'high', v: number | null) => save(() => saveWithAudit(db.thresholds, 'AlarmThreshold', { ...t, [k]: v, isDefaultFromPaperChart: false }));
   const setW = (w: WeightRuleRec, k: 'minKg' | 'maxKg', v: number | null) => save(() => saveWithAudit(db.weightRules, 'WeightSanityRule', { ...w, [k]: v }));
-  const limErrCount = Object.keys(limErrors).length; const hadLimErr = useRef(false);
+  const limErrCount = Object.keys(limErrors).length; const hadLimErr = useRef(false); unsavedLims.current = limErrCount;
   useEffect(() => { // индикатор честен, пока хоть один предел не сохранён
     if (limErrCount > 0) { hadLimErr.current = true; onSaved('failed'); }
     else if (hadLimErr.current) { hadLimErr.current = false; onSaved('saved'); }
   }, [limErrCount, onSaved]);
   const dropLimErr = (key: string) => setLimErrors(prev => { if (!(key in prev)) return prev; const next = { ...prev }; delete next[key]; return next; });
+  // Правка поля после сбоя: совпало с базой — ошибки нет; иначе повтор сохраняет то, что сейчас в поле.
+  const editLim = (t: ExamLabLimitRec, k: 'low' | 'high', n: number | null | undefined) => {
+    const key = t.id + ':' + k;
+    if (n === t[k]) { dropLimErr(key); return; }
+    setLimErrors(prev => key in prev ? { ...prev, [key]: { ...prev[key], retry: n === undefined ? null : () => setLim(t, k, n) } } : prev);
+  };
   const setLim = async (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null): Promise<void> => {
     const key = t.id + ':' + k;
     try {
@@ -175,14 +182,14 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
       const label = t ? (EXAM_LAB_PARAMS.find(p => p.key === t.parameter)?.label ?? '') + (t.species === 'dog' ? ', собака' : ', кошка') + (key.slice(split + 1) === 'low' ? ', минимум' : ', максимум') : '';
       return <div className="note" role="alert" key={key} style={{ marginBottom: 8 }}>
         Предел анализа не изменён{label ? ' (' + label + ')' : ''}. {err.message}
-        <button type="button" className="btn sm sec" style={{ marginLeft: 8, minHeight: 44 }} onClick={() => void err.retry()}>Повторить сохранение</button>
+        <button type="button" className="btn sm sec" style={{ marginLeft: 8, minHeight: 44 }} disabled={!err.retry} onClick={() => void err.retry?.()}>Повторить сохранение</button>
       </div>;
     })}
     {(['physical', 'lab'] as const).map(group => <div key={group} style={{ marginBottom: 16 }}>
       <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>{group === 'physical' ? 'Физикальные показатели' : 'Лабораторные показатели'}</div>
       <table className="t"><thead><tr><th>Показатель</th><th>Собака мин</th><th>Собака макс</th><th>Кошка мин</th><th>Кошка макс</th></tr></thead><tbody>
         {EXAM_LAB_PARAMS.filter(p => p.group === group).map(p => <tr key={p.key}><td className="l">{p.label} <span className="muted small">{p.unit}</span></td>
-          {(['dog', 'cat'] as Species[]).flatMap(s => { const t = getL(s, p.key); return t ? [<td key={s + 'l'}><NumCell value={t.low} onEdit={() => dropLimErr(t.id + ':low')} onSave={v => setLim(t, 'low', v)} /></td>, <td key={s + 'h'}><NumCell value={t.high} onEdit={() => dropLimErr(t.id + ':high')} onSave={v => setLim(t, 'high', v)} /></td>] : []; })}
+          {(['dog', 'cat'] as Species[]).flatMap(s => { const t = getL(s, p.key); return t ? [<td key={s + 'l'}><NumCell value={t.low} onEdit={n => editLim(t, 'low', n)} onSave={v => setLim(t, 'low', v)} /></td>, <td key={s + 'h'}><NumCell value={t.high} onEdit={n => editLim(t, 'high', n)} onSave={v => setLim(t, 'high', v)} /></td>] : []; })}
         </tr>)}</tbody></table>
     </div>)}
     <div className="muted small">Пусто = «не настроено»: в шапке карты значение не блокируется, только подписывается. Лимит веса здесь — клинический; отдельно выше задаются рамки для ловли опечаток.</div>

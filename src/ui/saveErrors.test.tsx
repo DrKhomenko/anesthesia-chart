@@ -182,6 +182,28 @@ describe('сообщения об ошибках сохранения', () => {
     expect(onSaved.mock.calls.at(-1)?.[0]).toBe('saved');
   });
 
+  it('правка поля после сбоя не прячет ошибку, а повтор сохраняет текущее значение', async () => {
+    await db.examLabLimits.put({ ...meta(), id: 'lim', species: 'dog', parameter: 'hr', low: null, high: null });
+    await db.clinicSettings.put({ ...meta(), id: 'clinic', examLabLimitsApprovedAt: new Date().toISOString() } as ClinicSettings);
+    await render(createElement(SettingsScreen, { onSaved }));
+    const field = () => [...document.querySelectorAll('table')].find(t => t.previousElementSibling?.textContent === 'Физикальные показатели')?.querySelector<HTMLInputElement>('tbody tr td input') ?? null;
+    await waitFor(() => !!field());
+    const f = field()!;
+    await input(f, '7');
+    failing = true;
+    await act(async () => { f.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await waitFor(() => alertText().includes('Не сохранено'));
+    failing = false;
+    await input(f, '8');
+    await tick();
+    expect(alertText()).toContain('Не сохранено');
+    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('failed');
+    await act(async () => { button('Повторить сохранение').click(); });
+    await waitFor(() => !alertText().includes('Не сохранено'));
+    expect((await db.examLabLimits.get('lim'))?.low).toBe(8);
+    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('saved');
+  });
+
   it('после очистки поля старый повтор предела не записывает прежнее значение', async () => {
     await db.examLabLimits.put({ ...meta(), id: 'lim', species: 'dog', parameter: 'hr', low: null, high: null });
     await db.clinicSettings.put({ ...meta(), id: 'clinic', examLabLimitsApprovedAt: new Date().toISOString() } as ClinicSettings);
