@@ -132,6 +132,11 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
   const commitWith = (d: Record<string, string>, t: Record<string, FieldTouch>, man: boolean) => {
     if (!gas) { setGasMissing(true); return; }
     if (checkingGas.current) return;
+    if (dictation && dictKeep.length > 0) {
+      if (!offerRef.current) writeQeDraft(draftKey, snap());
+      setGasSaveError('Не сохранено: сначала сохраните надиктованные препараты и события. Диктовка осталась в форме.');
+      return;
+    }
     const patch = entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t });
     if (gas === 'none') { delete patch.sevoPct; delete patch.isoPct; }
     const entry = { ...patch, gas };
