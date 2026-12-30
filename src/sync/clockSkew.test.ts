@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ChartDB, newCase } from '../db/db';
-import { syncOnce } from './engine';
+import { countPending, syncOnce } from './engine';
 import { icuClient, type SyncClient } from './client';
-import { toRemote } from './core';
+import { decideMerge, fromRemote, toRemote } from './core';
 
 // Настоящий сервер icu-sync 1.5.2 (7b98205) в памяти, вымышленные данные.
 const SRV = '/workspace/icu-sync-server/src/';
@@ -96,3 +96,101 @@ describe('icu-sync 1.5.2: ответ push с results', () => {
   });
 });
 
+
+describe('icu-sync 1.5.2: rejected, правка во время pull и перезагрузка', () => {
+  async function setup(name: string) {
+    now = NOW + 400000;
+    const d = new ChartDB(name);
+    const id = name;
+    const A = await putCase(d, id, at(400000 + 2 * H));
+    const win = store.anesthesia.push([{ tbl: 'cases', id, data: { id, patientName: 'Победившая правка', ownerName: '' }, updated_at: at(400000 + 2 * H + 1000), version: 1, device_id: 'other' }]);
+    expect(win.results[0]).toMatchObject({ status: 'stored', effective_updated_at: at(400000) });
+    const client = icuClient(base, 'test');
+    const statuses: string[] = [];
+    const tracked: SyncClient = {
+      push: async rows => {
+        const r = await client.push(rows);
+        for (const x of r.results ?? []) if (x.id === id) statuses.push(x.status + ' ' + x.effective_updated_at);
+        return r;
+      },
+      pull: (t, s, l) => client.pull(t, s, l),
+    };
+    return { d, id, A, tracked, statuses };
+  }
+  type Rec = Record<string, unknown>;
+
+  it('rejected: две правки получили одно серверное время — проигравший берёт серверную версию и сохраняет свою в истории', async () => {
+    const { d, id, tracked, statuses } = await setup('rejected-anes');
+    // Курсор уже после записи победителя: обычный pull её не вернёт.
+    const ahead = at(400000 + 10 * H);
+    let checked = false;
+    const client: SyncClient = {
+      push: tracked.push,
+      pull: async (t, s, l) => {
+        if (!checked) {
+          checked = true;
+          expect(await d.cases.get(id)).toMatchObject({ patientName: 'Кличка-тест', syncState: 'pending', serverWins: true });
+          expect(await countPending(d)).toBe(1);
+        }
+        return tracked.pull(t, s, l);
+      },
+    };
+    const res = await syncOnce(client, JSON.stringify({ cases: ahead, records: ahead }), d);
+    const serverRow = store.anesthesia.pull({ limit: 1000 }).find((r: any) => r.id === id);
+    const local = (await d.cases.get(id))! as never as Rec;
+    expect(statuses).toEqual(['rejected ' + at(400000)]);
+    expect(local.patientName).toBe('Победившая правка');
+    expect(local.deviceId).toBe(serverRow.device_id);
+    expect(local.version).toBe(serverRow.version);
+    expect(local.updatedAt).toBe(serverRow.updated_at);
+    expect(local.syncState).toBe('synced');
+    expect(res.conflicts).toBe(1);
+    const history = (await d.audit.toArray()).filter(e => e.entityId === id);
+    expect(history).toHaveLength(1);
+    expect(JSON.parse(history[0].oldValue!).patientName).toBe('Кличка-тест');
+  });
+
+  it('правка во время pull, между получением и применением, не затирается serverWins', async () => {
+    const { d, id, tracked } = await setup('pull-edit-anes');
+    let edited = false;
+    const client: SyncClient = {
+      push: tracked.push,
+      pull: async (t, s, l) => {
+        const rows = await tracked.pull(t, s, l);
+        if (!edited && rows.some(r => r.id === id)) {
+          edited = true;
+          expect(await d.cases.get(id)).toMatchObject({ serverWins: true });
+          await d.cases.update(id, { patientName: 'правка во время pull', updatedAt: at(400000 + 3 * H), version: 2, syncState: 'pending' } as never);
+        }
+        return rows;
+      },
+    };
+    await syncOnce(client, null, d);
+    expect(edited).toBe(true);
+    expect(await d.cases.get(id)).toMatchObject({ patientName: 'правка во время pull', version: 2, syncState: 'pending' });
+    expect((await d.audit.toArray()).filter(e => e.entityId === id)).toHaveLength(0);
+    await syncOnce(tracked, null, d);
+    expect(store.anesthesia.pull({ limit: 1000 }).find((r: any) => r.id === id).data.patientName).toBe('правка во время pull');
+    expect(await d.cases.get(id)).toMatchObject({ patientName: 'правка во время pull', syncState: 'synced' });
+  });
+
+  it('перезагрузка посреди очереди: после повторного открытия базы serverWins сохранён и срабатывает', async () => {
+    const name = 'reload-anes';
+    const { d, id, A, tracked } = await setup(name);
+    await expect(syncOnce({ push: tracked.push, pull: async () => { throw new TypeError('Failed to fetch'); } }, null, d)).rejects.toThrow();
+    d.close();
+
+    const reopened = new ChartDB(name);
+    await reopened.open();
+    const local = (await reopened.cases.get(id))!;
+    expect(local).toMatchObject({ patientName: 'Кличка-тест', updatedAt: A.updatedAt, syncState: 'pending', serverWins: true });
+    const serverRow = store.anesthesia.pull({ limit: 1000 }).find((r: any) => r.id === id);
+    // Сохранённая отметка сама приводит к применению серверной версии.
+    expect(decideMerge(local as never, fromRemote(serverRow))).toBe('applyConflict');
+    await syncOnce(tracked, null, reopened);
+    expect(await reopened.cases.get(id)).toMatchObject({ patientName: 'Победившая правка', deviceId: 'other', syncState: 'synced', serverWins: false });
+    expect(await countPending(reopened)).toBe(0);
+    expect((await reopened.audit.toArray()).filter(e => e.entityId === id)).toHaveLength(1);
+    reopened.close();
+  });
+});
