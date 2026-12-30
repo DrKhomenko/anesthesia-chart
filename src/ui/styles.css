@@ -3,7 +3,7 @@
 html,body,#root{height:100%;background:#000;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter',system-ui,sans-serif;font-feature-settings:'tnum' 1;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 body{overscroll-behavior:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-input,textarea,select{font:inherit;color:inherit;background:none;border:0;outline:0;width:100%}
+input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;border:0;outline:0;width:100%}
 .app{display:flex;flex-direction:column;height:100%;padding-top:env(safe-area-inset-top)}
 .top{min-height:68px;display:flex;align-items:center;padding:0 24px;gap:18px;border-bottom:1px solid var(--line);flex-wrap:nowrap}
 .brand-mark{height:32px;width:32px;object-fit:contain;display:block;flex:0 0 auto}
@@ -174,7 +174,7 @@ button.chip{cursor:pointer}.chip.add{background:transparent;border:1px dashed #4
 .align-wrap img{display:block;width:100%;height:auto;max-height:min(62vh,720px);pointer-events:none}
 .align-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .align-svg polygon{fill:rgba(255,214,10,.14);stroke:#ffd60a;stroke-width:0.7}
-.align-h{position:absolute;width:28px;height:28px;margin-left:-14px;margin-top:-14px;border-radius:50%;background:#ffd60a;border:3px solid #111;box-shadow:0 0 0 12px rgba(255,214,10,.2);z-index:2;touch-action:none;cursor:grab;padding:0;min-height:0}
+.align-h{position:absolute;width:44px;height:44px;margin-left:-22px;margin-top:-22px;border-radius:50%;background:#ffd60a;border:3px solid #111;box-shadow:0 0 0 12px rgba(255,214,10,.2);z-index:2;touch-action:none;cursor:grab;padding:0;min-height:0}
 .align-h:active{cursor:grabbing;background:#fff}
 .vtable-wrap{overflow:auto;-webkit-overflow-scrolling:touch}
 table.vtable{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -270,7 +270,7 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
   .shtitle .ttl{font-size:18px;min-width:0}
   .sheet,.sheet.wide{overflow:hidden}
   .align-wrap img{max-height:min(48vh,480px)}
-  .align-h{width:32px;height:32px;margin-left:-16px;margin-top:-16px;box-shadow:0 0 0 14px rgba(255,214,10,.22)}
+  .align-h{width:44px;height:44px;margin-left:-22px;margin-top:-22px;box-shadow:0 0 0 14px rgba(255,214,10,.22)}
   .card{overflow-x:auto}
   .devcard{flex-wrap:wrap}
   .devmain{flex:1 1 140px}
@@ -426,7 +426,7 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 .qe-voice-row{display:flex;gap:8px;align-items:stretch}
 .qe-voice-row input{flex:1;min-width:0;min-height:52px;background:var(--field);border-radius:12px;padding:8px 14px;font-size:20px;font-weight:600;border:1.5px solid transparent}
 .qe-voice-row input:focus{border-color:var(--cyan)}
-.qe-voice-row input::placeholder{color:#48484a;font-weight:500;font-size:15px}
+.qe-voice-row input::placeholder{color:#48484a;font-weight:500;font-size:16px}
 .qe-voice-row .btn{flex:0 0 auto;min-width:108px;align-self:stretch}
 .qe-voice-hint{text-align:left;margin:0;line-height:1.35}
 .qe-voice-review{display:flex;flex-direction:column;gap:6px}
@@ -438,7 +438,7 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 @media (max-width:600px){
   .qe-voice{gap:4px;margin:0 0 8px}
   .qe-voice-row input{font-size:17px;min-height:44px;padding:6px 12px}
-  .qe-voice-row input::placeholder{font-size:13px}
+  .qe-voice-row input::placeholder{font-size:16px}
   .qe-voice-row .btn{min-width:96px;min-height:44px;font-size:15px;padding:0 12px}
   .qe-voice-hint{font-size:12px}
   .qe-voice-hit{padding:3px 8px;font-size:13px}
@@ -576,7 +576,7 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
 .qe-nav{position:static;flex-shrink:0}
 .qe-voice-row textarea{flex:1;min-width:0;min-height:52px;background:var(--field);border-radius:12px;padding:12px 14px;font-size:20px;font-weight:600;line-height:1.3;border:1.5px solid transparent;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;display:block}
 .qe-voice-row textarea:focus{border-color:var(--cyan)}
-.qe-voice-row textarea::placeholder{color:#48484a;font-weight:500;font-size:15px}
+.qe-voice-row textarea::placeholder{color:#48484a;font-weight:500;font-size:16px}
 .qe-voice-row .btn{align-self:flex-start;min-height:52px}
 .qe-sheet .qe-voice-unk{color:var(--amber);font-size:14px;font-weight:400;line-height:1.35;overflow-wrap:anywhere}
 @media (max-width:600px){
@@ -591,7 +591,7 @@ table.vtable tbody tr.on td:last-child{border-radius:0 10px 10px 0}
   .qe-val{font-size:40px;min-height:44px;padding:0}
 }
 .sheet.qe-sheet,.sheet.wide.qe-sheet{padding-top:calc(12px + env(safe-area-inset-top))}
-.qe-voice-row textarea::placeholder{font-size:14px}
+.qe-voice-row textarea::placeholder{font-size:16px}
 @media (max-width:600px){
   .sheet.qe-sheet,.sheet.wide.qe-sheet{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   .qe-sheet .shtitle{margin-bottom:6px}
@@ -737,3 +737,19 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 @media print{.plate{color:#666}}
 .icu-stale{display:inline-block;margin-left:4px;padding:0 6px;border-radius:6px;background:rgba(255,159,10,.16);color:#ff9f0a;font-size:12px;font-weight:600}
 .icu-out{color:#ff9f0a}
+
+/* Минимальная область касания для iPad; клетки сетки часов сохраняют свой размер. */
+@media screen {
+  button, [role=button], [role=switch], [role=tab], summary, a[href], input[type=color], input[type=range] {
+    min-width:44px !important;
+    min-height:44px !important;
+    box-sizing:border-box;
+  }
+
+  label:has(> input[type=checkbox]), label:has(> input[type=radio]) {
+    min-width:44px !important;
+    min-height:44px !important;
+    box-sizing:border-box;
+  }
+  :where(a[href]) { display:inline-flex; align-items:center; }
+}
