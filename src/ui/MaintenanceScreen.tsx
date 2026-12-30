@@ -1,3 +1,4 @@
+import { dropVitalMarks } from './unsaved';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CLINIC_SETTINGS_ID, clinicVentModes, db, defaultGasOf, getLocalSettings, saveWithAudit, upsertVitalTick, uuid, lateEntryText, valuesToTickPatch, type DeviceRec, type LocalSettings, type VitalTick } from '../db/db';
@@ -390,7 +391,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile('machine', f); }} />
   {align && <ScreenAlign src={align.dataUrl} initialQuad={align.initialQuad} onCancel={() => setAlign(null)} onConfirm={q => void afterAlign(q)} />}
   {confirm && <ConfirmReading state={confirm} onCancel={() => { for (const g of failedGroups()) if (g.startsWith('vital:') || g.startsWith('VitalTick:')) clearWriteFailures(g); setConfirm(null); }} onConfirm={(v, at) => confirmSave(v, at)} />}
-  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onDraftDropped={() => onSaved('saved')} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)}
+  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onDraftDropped={() => { dropVitalMarks(c.id); onSaved('saved'); }} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)}
     dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at, draftId) => {
       onSaved('saving');
       try { await saveDictation({ c, items, phase, at, draftId }); } catch (e) { onSaved('failed'); throw e; }

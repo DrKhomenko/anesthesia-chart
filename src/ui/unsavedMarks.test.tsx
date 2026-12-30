@@ -72,13 +72,13 @@ it('сбой ручного добавления препарата пережи
 it('другая вкладка видит отметку и не стирает её чужим сохранением', async () => {
   rememberCaseFields('c-m', { tempC: '36,8' } as never);
   resetUnsavedForTests();
-  window.dispatchEvent(new StorageEvent('storage', { key: 'anes.unsaved.case:c-m:tempC' }));
+  window.dispatchEvent(new StorageEvent('storage', { key: 'anes.unsaved.Case:c-m:tempC' }));
   // событие storage само по себе читает localStorage
   scanJournal();
   expect(unsavedMarks().some(m => m.field === 'tempC')).toBe(true);
   const c = (await db.cases.get('c-m'))!;
   await saveWithAudit(db.cases, 'Case', { ...c, patientName: 'Вкладка 2' }, { caseId: 'c-m' });
-  expect(localStorage.getItem('anes.unsaved.case:c-m:tempC')).toBeTruthy();
+  expect(localStorage.getItem('anes.unsaved.Case:c-m:tempC')).toBeTruthy();
 });
 
 it('надиктованные показатели сразу после ввода записываются, а не пустая строка', async () => {
@@ -101,7 +101,7 @@ it('надиктованные показатели сразу после вво
 
 it('перезагрузка до автосохранения сохраняет отметку правки карты', async () => {
   rememberCaseFields('c-m', { tempC: '36,8' } as never);
-  expect(localStorage.getItem('anes.unsaved.case:c-m:tempC')).toBeTruthy();
+  expect(localStorage.getItem('anes.unsaved.Case:c-m:tempC')).toBeTruthy();
   resetUnsavedForTests();
   scanJournal();
   expect(unsavedState()).toBe('failed');

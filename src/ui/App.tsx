@@ -16,8 +16,8 @@ import { TimerBar } from './TimerBar';
 import { installReminderAudioUnlock } from './reminderAudio';
 import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
-import { dropMark, listenUnsavedStorage, scanJournal, scanStoredDrafts, useUnsavedMarks, useUnsavedNotes, useUnsavedState, type UnsavedMark } from './unsaved';
-import { retryUnsavedMark } from './unsavedRetry';
+import { listenUnsavedStorage, scanJournal, scanStoredDrafts, useQuotaMessage, useUnsavedMarks, useUnsavedNotes, useUnsavedState } from './unsaved';
+import { canRetryMark, discardUnsavedMark, retryUnsavedMark } from './unsavedRetry';
 import { BrandMark } from './brand';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
@@ -61,7 +61,11 @@ export function App() {
   const [, setSave] = useState<SaveState>('saved');
   const save = useUnsavedState();
   const unsavedNote = useUnsavedNotes();
-  const marks = useUnsavedMarks();
+  const allMarks = useUnsavedMarks();
+  const quota = useQuotaMessage();
+  const caseId = route.v === 'case' ? route.id : '';
+  const marks = allMarks.filter(m => !m.legacy && route.v === 'case' && m.caseId === caseId);
+  const legacy = allMarks.filter(m => m.legacy && (route.v !== 'case' || !m.caseId || m.caseId === caseId)).filter((m, i, arr) => arr.findIndex(x => (x.caseId || x.key) === (m.caseId || m.key)) === i);
   useEffect(() => { scanStoredDrafts(); scanJournal(); return listenUnsavedStorage(); }, []);
   const [dictating, setDictating] = useState(false);
   const online = useOnline(); const now = useClock();
@@ -69,6 +73,7 @@ export function App() {
   useEffect(() => { const f = () => setRoute(parseHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => installReminderAudioUnlock(), []);
   const cur = useLiveQuery(async () => (route.v === 'case' ? ((await db.cases.get(route.id)) ?? null) : undefined), [route.v === 'case' ? route.id : '']);
+  const caseNames = useLiveQuery(() => db.cases.toArray(), []) ?? [];
   const missing = route.v === 'case' && cur === null;
   const stageIdx = cur ? STAGES.findIndex(s => s.key === cur.stage) : -1;
 
@@ -93,11 +98,18 @@ export function App() {
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
     </div>
-      {unsavedNote && marks.length === 0 && save !== 'saving' && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}
+      {quota && <div className="note unsaved-quota" role="alert">{quota}</div>}
+      {legacy.map(m => <div key={m.key} className="note unsaved-marks" role="status">
+        Была несохранённая правка в карте «{m.patientName || caseNames.find(c => c.id === m.caseId)?.patientName || 'без клички'}».
+        <button type="button" className="btn sm sec" onClick={() => void discardUnsavedMark(m)}>Отбросить</button>
+      </div>)}
+      {unsavedNote && marks.length === 0 && legacy.length === 0 && save !== 'saving' && (route.v !== 'case' || marks.length === 0) && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}
       {marks.length > 0 && save !== 'saving' && <div className="note unsaved-marks">{marks.map(m => <div key={m.key} className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span>{m.text}</span>
-        <button type="button" className="btn sm sec" onClick={() => void retryUnsavedMark(m)}>Повторить</button>
-        <button type="button" className="btn sm sec" onClick={() => dropMark(m.key)}>Отбросить</button>
+        {canRetryMark(m)
+          ? <button type="button" className="btn sm sec" onClick={() => void retryUnsavedMark(m)}>Повторить</button>
+          : <span className="muted">введите заново</span>}
+        <button type="button" className="btn sm sec" onClick={() => void discardUnsavedMark(m)}>Отбросить</button>
       </div>)}</div>}
 
     {typeof location !== 'undefined' && isGithubPagesHost(location.hostname) && <div className="work-addr">Рабочий адрес: <a href={ANESTHESIA_CHART_URL + location.hash}>icu.152-234-212-35.sslip.io</a></div>}
@@ -121,6 +133,7 @@ export function App() {
 }
 
 function CaseList() {
+  const allMarks = useUnsavedMarks();
   const cases = useLiveQuery(() => db.cases.orderBy('updatedAt').reverse().filter(c => !c.deletedAt).toArray(), []);
   const create = async () => { const c = newCase(); await saveWithAudit(db.cases, 'Case', c, { caseId: c.id }); go(`/case/${c.id}/header`); };
   return <><div className="main">
@@ -128,7 +141,7 @@ function CaseList() {
     {cases && cases.length === 0 && <div className="ph"><b>Карт пока нет</b><span className="muted">Нажмите «Новая карта», чтобы начать наркоз. Всё хранится на этом iPad.</span></div>}
     <div className="list">{cases?.map(c => <button key={c.id} className="card casecard" onClick={() => go(`/case/${c.id}/${c.stage === 'closed' ? 'recovery' : c.stage}`)}>
       <span className="muted small">№ {c.number} · {new Date(c.date).toLocaleDateString('ru-RU')}{c.icuLink ? ' · из ОРИТ' : ''}</span>
-      <b>{c.patientName || 'Без клички'} · {SPECIES_RU[c.species].toLowerCase()}</b>
+      <b>{c.patientName || 'Без клички'} · {SPECIES_RU[c.species].toLowerCase()}</b>{allMarks.some(m => m.caseId === c.id) && <span className="tag unsaved-badge">Не сохранено</span>}
       <span className="muted">{subtitle(c)}</span>
       <span className="small" style={{ color: '#c7c7cc' }}>{c.operation || 'Операция не указана'} · этап: {STAGES.find(s => s.key === c.stage)?.ru ?? 'закрыта'}</span>
     </button>)}</div>

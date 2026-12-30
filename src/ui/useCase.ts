@@ -77,13 +77,11 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
       });
     } catch (e) {
       endWrite(token, false);
-      setDraftUnsaved('case-pending:' + id, true, 'Правка карты не сохранена.');
-      try { if (latest.current) localStorage.setItem('anes.casepending.' + id, JSON.stringify({ t: Date.now(), data: latest.current })); } catch { /* ignore */ }
       throw e;
     }
     endWrite(token, true);
     latest.current = { ...latest.current, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
-    if (!timer.current) { dirtyFields.current = {}; setDraftUnsaved('case-pending:' + id, false); }
+    if (!timer.current) dirtyFields.current = {};
     onSavedRef.current('saved');
     // Связанная с ОРИТ карта: отмеченное время анестезии уходит в лист ОРИТ сразу, не дожидаясь минутного цикла.
     if (saved.icuLink && hasTimes(saved)) void runSync();
@@ -93,7 +91,7 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   useEffect(() => {
     const persist = () => {
       if (!timer.current || !latest.current) return;
-      rememberCaseFields(id, dirtyFields.current);
+      rememberCaseFields(id, dirtyFields.current, undefined, latest.current.patientName);
       void flushRef.current();
     };
     window.addEventListener('pagehide', persist);
@@ -113,10 +111,10 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   }, [id]);
   const update = (patch: Partial<CaseRec>) => {
     if (!latest.current) return;
+    const before = latest.current;
     latest.current = { ...latest.current, ...patch }; setC(latest.current); onSaved('saving');
-    setDraftUnsaved('case-pending:' + id, true, 'Правка карты ещё не записана.');
     dirtyFields.current = { ...dirtyFields.current, ...(patch as Record<string, unknown>) };
-    rememberCaseFields(id, patch as Record<string, unknown>);
+    rememberCaseFields(id, patch as Record<string, unknown>, before as unknown as Record<string, unknown>, before.patientName);
     window.clearTimeout(timer.current); timer.current = window.setTimeout(() => { void flushRef.current(); }, 400);
   };
   const updateRef = useRef(update);

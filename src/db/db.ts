@@ -355,10 +355,10 @@ export async function saveWithAudit<T extends Syncable>(table: Table<T, string>,
     const existed = await table.get(next.id);
     try {
       const saved = await saveWithAuditNow(table, entityType, next, opts);
-      noteWriteSaved(entityType, saved as never, opts.caseId);
+      noteWriteSaved(entityType, saved as never, opts.caseId, existed as never);
       return saved;
     } catch (e) {
-      noteWriteFailed(entityType, next as never, opts.caseId, !existed);
+      noteWriteFailed(entityType, next as never, opts.caseId, !existed, existed as never);
       throw e;
     }
   });
@@ -643,8 +643,18 @@ export async function upsertVitalTick(opts: {
   return saveWithAudit(d.vitals, 'VitalTick', rec, { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
 }
 
+function readLocalSettingsOutsideTransaction(database: ChartDB): Promise<LocalSettings | undefined> {
+  return new Promise((resolve, reject) => {
+    const tx = database.backendDB().transaction('localSettings', 'readonly');
+    const req = tx.objectStore('localSettings').get(LOCAL_SETTINGS_ID);
+    req.onsuccess = () => resolve(req.result as LocalSettings | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 export async function getLocalSettings(database: ChartDB = db): Promise<LocalSettings> {
-  const cur = await database.localSettings.get(LOCAL_SETTINGS_ID);
+  const foreign = Dexie.currentTransaction && !Dexie.currentTransaction.storeNames.includes('localSettings');
+  const cur = foreign ? await readLocalSettingsOutsideTransaction(database) : await database.localSettings.get(LOCAL_SETTINGS_ID);
   if (!cur) return defaultLocalSettings();
   const fallbacks = Array.isArray((cur as Partial<LocalSettings>).recognitionFallbackModels)
     ? (cur as LocalSettings).recognitionFallbackModels.filter(x => typeof x === 'string' && x.trim())

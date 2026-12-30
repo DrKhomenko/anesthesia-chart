@@ -173,6 +173,13 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
       else if ('nibpSys' in result.values || 'nibpDia' in result.values) manNow = false;
       if ('nibpSys' in result.values || 'nibpDia' in result.values || result.mapManual) dNow = syncDraftMap(dNow, manNow);
     }
+    const dictForUnknown = dictation && pendingText ? parseDictation(pendingText, { drugs: dictation.drugs }) : null;
+    const unknownNow = pendingText ? parseVoiceInput(dictForUnknown ? dictForUnknown.rest : pendingText, { allowedKeys: allowedVoiceKeys, ventModes: modeOptions }).unknown : (voiceParsed?.unknown ?? []);
+    if (unknownNow.length) {
+      if (!offerRef.current) writeQeDraft(draftKey, snap());
+      setGasSaveError('Не сохранено: не разобрано: ' + unknownNow.join(', ') + '. Исправьте текст или уберите непонятные слова.');
+      return;
+    }
     const patch = entryDraftToPatch(dNow, allFields, { mapManual: manNow, previous: state.previous, touch: tNow });
     if (gas === 'none') { delete patch.sevoPct; delete patch.isoPct; }
     const entry = { ...patch, gas };
@@ -401,7 +408,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
     }
     setOffer(false);
   };
-  const deleteDraft = () => { clearQeDraft(draftKey); setOffer(false); onDraftDropped?.(); };
+  const deleteDraft = () => { clearQeDraft(draftKey); setDraftUnsaved('qe-block:' + draftKey, false); setOffer(false); onDraftDropped?.(); };
 
   const ghost = !!field && fieldTouch === 'untouched' && raw === '' && prevText !== '' && !autoMap;
   const display = field ? (autoMap ? (fmt(calcMap(effSys, effDia) as number, 0) || effective || '—') : (effective || '—')) : '';
