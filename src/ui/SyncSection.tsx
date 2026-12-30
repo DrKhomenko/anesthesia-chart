@@ -1,13 +1,36 @@
 import { BrandLoginLogo } from './brand';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { getLocalSettings, type LocalSettings } from '../db/db';
+import { db, getLocalSettings, persistenceStatus, type LocalSettings } from '../db/db';
 import { countPending } from '../sync/engine';
 import { isSyncRunning, migrateSyncSettings, onSyncChange, runSync, syncSignIn, syncSignOut } from '../sync/run';
 import { describeSyncError, storedSyncError, hostOf, SERVER_LABEL, ruRecords } from '../sync/core';
 import { transport } from '../sync/transport';
 import { takeCaseReturn } from './MissingCase';
 import { go } from './App';
+
+async function downloadAllCases(): Promise<void> {
+  const names = ['cases', 'drugAdmins', 'vitals', 'infusions', 'events', 'alarms', 'regionalBlocks', 'caseTimers'] as const;
+  const tables = await db.transaction('r', names.map(t => db.table(t)), async () => {
+    const out: Record<string, unknown[]> = {};
+    for (const t of names) out[t] = await db.table(t).toArray();
+    return out;
+  });
+  // Локальные настройки входа не экспортируются.
+  const json = JSON.stringify({ exportedAt: new Date().toISOString(), tables }, (key, value) => {
+    if (key === 'localSettings' || /token|password|passwd|secret|api[_-]?key|anon[_-]?key|authorization|credentials/i.test(key)) return undefined;
+    if (/^sync/.test(key) && key !== 'syncState') return undefined;
+    return typeof value === 'bigint' ? String(value) : value;
+  }, 2);
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'anesthesia-charts-' + new Date().toISOString().slice(0, 10) + '.json';
+  // Safari на iOS: ссылка должна быть в документе, а Blob URL нельзя освобождать сразу.
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60_000);
+}
 
 const fmt = (d: string) => new Date(d).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -48,6 +71,23 @@ export function SyncSection() {
   const [pending, setPending] = useState<number | null>(null);
   const [running, setRunning] = useState(isSyncRunning());
   const [online, setOnline] = useState(navigator.onLine);
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const loaded = !!s;
+  useEffect(() => {
+    let alive = true;
+    void persistenceStatus().then(v => { if (alive) setPersisted(v); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => {
+    if (!loaded) return;
+    const scroll = () => {
+      if (location.hash.replace(/^#\/?/, '').split('?')[0] === 'settings/sync') section.current?.scrollIntoView?.({ block: 'start' });
+    };
+    scroll();
+    addEventListener('hashchange', scroll);
+    return () => removeEventListener('hashchange', scroll);
+  }, [loaded]);
 
   useEffect(() => { void migrateSyncSettings(); }, []);
   useEffect(() => { if (s && !filled && s.syncProvider === 'icu') { setEmail(s.syncEmail ?? ''); if (s.syncUrl) setUrl(s.syncUrl); setFilled(true); } }, [s, filled]);
@@ -87,7 +127,7 @@ export function SyncSection() {
     setBusy(false);
   };
 
-  return <section className="card" style={{ marginTop: 16 }} aria-label="Синхронизация">
+  return <section ref={section} id="sync-settings" className="card" style={{ marginTop: 16 }} aria-label="Синхронизация">
     <div className="h">Синхронизация</div>
     <div className="muted small" style={{ marginBottom: 10 }}>Карты всегда сохраняются на этом устройстве. Синхронизация — по желанию: копия на сервере клиники, чтобы открыть те же карты на iPad, iPhone и компьютере. Имя владельца животного на сервер не отправляется — оно остаётся только на том устройстве, где введено.</div>
     <div className="note" role="status" style={{ borderLeft: `4px solid ${COLORS[st.tone]}`, color: '#fff' }}><b>{st.text}</b></div>
@@ -122,6 +162,10 @@ export function SyncSection() {
         <button type="button" className="link" disabled={busy} onClick={() => void syncSignOut().then(() => { setServerOpen(true); setMsg('Выберите сервер и войдите заново. Карты на устройстве остались.'); })}>Сменить сервер</button></div>
     </div>}
     {msg && <div className="note" style={{ marginTop: 8, color: '#fff' }}>{msg}</div>}
+    {persisted !== null && <div style={{ marginTop: 12 }}>Хранилище защищено от автоочистки: {persisted ? 'да' : 'нет'}</div>}
+    <div style={{ marginTop: 10 }}>
+      <button type="button" className="btn sm sec" onClick={() => void downloadAllCases().catch(() => setMsg('Не удалось сохранить карты в файл. Карты на устройстве остались без изменений.'))}>Сохранить все карты в файл</button>
+    </div>
     <div className="muted small" style={{ marginTop: 8 }}>Записи сливаются по времени правки: побеждает более поздняя, проигравшая версия остаётся в истории правок. Ничего не удаляется. Фото-снимки показателей не синхронизируются.</div>
   </section>;
 }

@@ -5,5 +5,6 @@ import { seed, requestPersist } from './db/db';
 import './ui/styles.css';
 
 registerSW({ immediate: true });
-void seed().then(() => requestPersist());
+void requestPersist();
+void seed();
 createRoot(document.getElementById('root')!).render(<App />);

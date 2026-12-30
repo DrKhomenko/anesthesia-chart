@@ -11,6 +11,7 @@ import { RecoveryScreen } from './RecoveryScreen';
 import { PrintView } from './PrintView';
 import { computeTimeline, timelineSummary, timelineCompact } from '../core/timeline';
 import { useSyncLoop } from './useSync';
+import { useSyncWarning, SyncWarning } from './SyncWarning';
 import { flushOpenCase } from './useCase';
 import { TimerBar } from './TimerBar';
 import { installReminderAudioUnlock } from './reminderAudio';
@@ -70,6 +71,7 @@ export function App() {
   const [dictating, setDictating] = useState(false);
   const online = useOnline(); const now = useClock();
   const sync = useSyncLoop(online);
+  const syncWarning = useSyncWarning();
   useEffect(() => { const f = () => setRoute(parseHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => installReminderAudioUnlock(), []);
   const cur = useLiveQuery(async () => (route.v === 'case' ? ((await db.cases.get(route.id)) ?? null) : undefined), [route.v === 'case' ? route.id : '']);
@@ -81,10 +83,10 @@ export function App() {
   const tl = route.v === 'case' && cur ? computeTimeline(cur, now) : null;
   const tlText = tl ? timelineSummary(tl) : '';
   const sub = route.v === 'case' && cur ? subtitle(cur) : 'Крымский ветеринарный госпиталь';
-  if (route.v === 'print') return <PrintView id={route.id} />;
+  if (route.v === 'print') return <><SyncWarning data={syncWarning} place="noprint" /><PrintView id={route.id} /></>;
 
   return <div className="app">
-    <div className={`top ${tlText ? 'has-dur' : ''}`}>
+    <div className={`top ${tlText ? 'has-dur' : ''} ${syncWarning ? 'has-sync-warning' : ''}`}>
       {route.v !== 'list' && <button type="button" className="btn sm sec to-cards" onClick={() => void goToCaseList()}>Карты</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => requestTimerStart({ type: 'free' })} aria-label="Таймер">⏱</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => setDictating(true)} aria-label="Надиктовать">🎙 Надиктовать</button>}
@@ -97,6 +99,7 @@ export function App() {
       <div className="net">{online ? 'Сеть есть' : 'Нет сети'}{sync ? ` · ${sync}` : ''}</div>
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
+      <SyncWarning data={syncWarning} />
     </div>
       {quota && <div className="note unsaved-quota" role="alert">{quota}</div>}
       {legacy.map(m => <div key={m.key} className="note unsaved-marks" role="status">
@@ -116,7 +119,7 @@ export function App() {
     {route.v === 'case' && cur && <TimerBar c={cur} onSaved={setSave} />}
     {route.v === 'case' && cur && <AsaReminder key={cur.id} c={cur} />}
     {route.v === 'case' && cur && dictating && <DictationSheet c={cur} onClose={() => setDictating(false)} onSaved={setSave} />}
-    {route.v === 'list' && <CaseList />}
+    {route.v === 'list' && <CaseList syncWarning={syncWarning} />}
     {route.v === 'icu' && <IcuImportScreen />}
     {route.v === 'settings' && <SettingsScreen onSaved={setSave} />}
     {route.v === 'case' && missing && <div className="main"><MissingCaseCard id={route.id} returnTo={`/case/${route.id}/${route.stage}`} /></div>}
@@ -132,11 +135,12 @@ export function App() {
   </div>;
 }
 
-function CaseList() {
+function CaseList({ syncWarning }: { syncWarning: ReturnType<typeof useSyncWarning> }) {
   const allMarks = useUnsavedMarks();
   const cases = useLiveQuery(() => db.cases.orderBy('updatedAt').reverse().filter(c => !c.deletedAt).toArray(), []);
   const create = async () => { const c = newCase(); await saveWithAudit(db.cases, 'Case', c, { caseId: c.id }); go(`/case/${c.id}/header`); };
   return <><div className="main">
+    <SyncWarning data={syncWarning} place="in-list" />
     <IcuInbox />
     {cases && cases.length === 0 && <div className="ph"><b>Карт пока нет</b><span className="muted">Нажмите «Новая карта», чтобы начать наркоз. Всё хранится на этом iPad.</span></div>}
     <div className="list">{cases?.map(c => <button key={c.id} className="card casecard" onClick={() => go(`/case/${c.id}/${c.stage === 'closed' ? 'recovery' : c.stage}`)}>

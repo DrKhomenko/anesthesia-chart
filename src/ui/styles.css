@@ -816,3 +816,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 
 .unsaved-note,.unsaved-marks{margin:8px 24px 0;flex:none;width:auto}
 .unsaved-marks .row{margin-top:4px}
+
+/* Предупреждение о картах, которые не отправлены на сервер: видно на всех экранах */
+.top.has-sync-warning{flex-wrap:wrap;row-gap:8px;padding-top:8px;padding-bottom:8px}
+.sync-warning{order:10;flex:0 0 100%;width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:8px 14px;border:1px solid var(--mut);border-radius:12px;background:#2c2c2e;color:#fff;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.sync-warning button{color:inherit;font-weight:700;text-decoration:underline;padding:0 8px;text-align:left}
+.sync-warning.in-list{margin-bottom:16px}
+.sync-warning.stale{background:var(--amber);border-color:var(--amber);color:#000}

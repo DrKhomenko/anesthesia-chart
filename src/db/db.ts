@@ -456,8 +456,16 @@ export function newCase(): CaseRec {
     stage: 'header', isLocked: false };
 }
 
+let persistResult: Promise<boolean | null> | undefined;
 export async function requestPersist(): Promise<boolean | null> {
-  try { return navigator.storage?.persist ? await navigator.storage.persist() : null; } catch { return null; }
+  persistResult = (async () => {
+    try { return navigator.storage?.persist ? await navigator.storage.persist() : null; } catch { return null; }
+  })();
+  return persistResult;
+}
+export async function persistenceStatus(): Promise<boolean> {
+  if (persistResult) return (await persistResult) === true;
+  try { return navigator.storage?.persisted ? await navigator.storage.persisted() : false; } catch { return false; }
 }
 
 export function recalcAdmin(row: DrugAdmin, weightKg: string): DrugAdmin {
