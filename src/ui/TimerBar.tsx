@@ -13,6 +13,17 @@ import { holdWakeLock, playReminderChime, unlockReminderAudio } from './reminder
 import { onTimerStartRequest, type TimerStartRequest } from './timerStart';
 import type { SaveState } from './App';
 import { Overlay } from './overlay';
+import { fmt } from '../core/logic';
+
+function TimerRepeatVolume({ t }: { t: CaseTimer }) {
+  const prev = useLiveQuery(async () => t.drugAdminId
+    ? await db.drugAdmins.get(t.drugAdminId)
+    : (await db.drugAdmins.where('caseId').equals(t.caseId).toArray())
+      .filter(a => !a.deletedAt && a.drugId === t.drugId)
+      .sort((a, b) => b.givenAt.localeCompare(a.givenAt))[0], [t.id, t.drugAdminId, t.drugId, t.caseId]);
+  if (!prev || !prev.manualOverride || prev.volumeMl == null) return null;
+  return <div className="small">Повторится введённый объём: {fmt(prev.volumeMl)} мл</div>;
+}
 import { saveErrorText } from './errorText';
 
 export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) => void }) {
@@ -188,6 +199,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
       <div>
         <b>{timerBannerTitle(t)}</b>
         <div className="muted small">{formatTimerCountdown(t.dueAt, nowDt)}{t.kind === 'repeat' && t.intervalMin ? ` · каждые ${formatInterval(t.intervalMin)}` : ''}</div>
+        {t.kind === 'repeat' && <TimerRepeatVolume t={t} />}
       </div>
       <div className="row" style={{ gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
         {t.kind === 'repeat' && <button type="button" className="btn sm pri" onClick={() => void give(t)}>Ввёл</button>}
@@ -247,7 +259,7 @@ function TimerSheet({ req, error, onCancel, onRepeat, onOnce }: {
         </div>
       </div>
       {error && <div className="note" role="alert">{error}</div>}
-      {req.type === 'repeat' && <div className="muted small" style={{ marginTop: 8 }}>Когда сработает, «Ввёл» запишет ту же дозу и путь и запустит таймер снова.</div>}
+      {req.type === 'repeat' && <div className="muted small" style={{ marginTop: 8 }}>Когда сработает, «Ввёл» запишет ту же дозу и путь и запустит таймер снова.{req.admin.manualOverride && req.admin.volumeMl != null ? ' Повторится введённый объём: ' + fmt(req.admin.volumeMl) + ' мл.' : ''}</div>}
       <div className="row sheet-actions">
         <button type="button" className="btn sec" onClick={onCancel}>Отмена</button>
         <div style={{ flex: 1 }} />

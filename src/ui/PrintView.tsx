@@ -1,10 +1,11 @@
-import { workingWeight, adminDose, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT } from '../db/db';
+import { workingWeight, adminDose, derivedAdmin, repeatedVolumeText, regionalZeroValues, hasRegionalZeroConfirmation, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT } from '../db/db';
 import { useUnsavedMarks } from './unsaved';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick, lateEntryText } from '../db/db';
 import { SPECIES_RU, fmt, fmtTime } from '../core/logic';
 import { computeTimeline, fmtDuration } from '../core/timeline';
 import { OffTag } from './formBits';
+import { confirmationText } from './DoseDeviationConfirmation';
 import { buildSeries, drugTotals, niceRange, type Series } from '../core/report';
 import { go, goToCaseList } from './App';
 import { MissingCaseCard } from './MissingCase';
@@ -51,7 +52,8 @@ export function PrintView({ id }: { id: string }) {
   </div>;
 }
 
-export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinicName, scale, defaultGas, icu = null }: { c: CaseRec; admins: DrugAdmin[]; ticks: VitalTick[]; infusions?: Infusion[]; blocks?: RegionalBlock[]; clinicName: string; scale: string[]; defaultGas?: ReturnType<typeof defaultGasOf>; icu?: IcuClinical | null }) {
+export function ChartDoc({ c, admins: storedAdmins, ticks, infusions = [], blocks = [], clinicName, scale, defaultGas, icu = null }: { c: CaseRec; admins: DrugAdmin[]; ticks: VitalTick[]; infusions?: Infusion[]; blocks?: RegionalBlock[]; clinicName: string; scale: string[]; defaultGas?: ReturnType<typeof defaultGasOf>; icu?: IcuClinical | null }) {
+  const admins = storedAdmins.map(derivedAdmin);
   const tl = computeTimeline({ ...c, firstPremedAt: admins.find(a => a.phase === 'premed')?.givenAt ?? null });
   const ind = c.induction ?? {}; const r = c.recovery ?? {};
   const pv = c.preInductionVitals ?? {}; const bv = c.baselineVitals ?? {};
@@ -120,6 +122,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
                 ? 'Подтвердил врач: ' + a.doseDeviationConfirmation!.by + ', ' + fmtTime(new Date(a.doseDeviationConfirmation!.at)) + '. Причина: ' + a.doseDeviationConfirmation!.reason
                 : 'Нужно подтверждение врача'}</div>}</div>}
             {repeatCalculationText(a) && <div style={{ fontWeight: 600 }}>{repeatCalculationText(a)}</div>}
+            {repeatedVolumeText(a) && <div style={{ fontWeight: 600 }}>{repeatedVolumeText(a)}</div>}
           </td><td className="n">{a.pendingWeight && !(a.manualOverride && a.volumeMl != null) ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? CONFIRM_VOLUME_TEXT : n(a.volumeMl, 2)}</td><td className="n">{a.pendingWeight ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? '—' : n(a.totalMg, 3)}</td>
           <td className="n">{a.concentration != null ? `${fmt(a.concentration, 3)} ${a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'}` : '—'}</td>
           <td>{a.route}</td><td>{v(a.givenBy)}</td></tr>)}
@@ -192,7 +195,9 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
           <td>{tm(b.at)}</td>
           <td>{b.blockName || '—'}</td>
           <td>{sideLabel(b.side)}</td>
-          <td>{(b.anesthetics ?? []).length ? (b.anesthetics ?? []).map(a => formatAnestheticLine(a, weight) + (weight === null ? ' · мг/кг: вес не выбран' : '')).join('; ') : '—'}</td>
+          <td>{(b.anesthetics ?? []).length ? (b.anesthetics ?? []).map(a => formatAnestheticLine(a, weight) + (weight === null ? ' · мг/кг: вес не выбран' : '')).join('; ') : '—'}{regionalZeroValues(b) && <div style={{ color: '#a86400', fontWeight: 600 }}>{hasRegionalZeroConfirmation(b)
+              ? 'Нулевая концентрация или нулевой объём. ' + confirmationText(b.zeroConfirmation!)
+              : 'Нулевая концентрация или нулевой объём. Нужно подтверждение врача.'}</div>}</td>
           <td>{guidanceLabel(b.guidance)}</td>
           <td>{b.adjuvant?.trim() || '—'}</td>
           <td>{b.note?.trim() || '—'}</td>

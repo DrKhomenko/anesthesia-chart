@@ -1,4 +1,5 @@
-import { workingWeight } from '../db/db';
+import { workingWeight, derivedAdmin, now, regionalZeroValues, hasRegionalZeroConfirmation } from '../db/db';
+import { ConfirmationForm, confirmationText } from './DoseDeviationConfirmation';
 import { ChooseWeight } from './ServerConflictChoice';
 import { useUnsavedMarks } from './unsaved';
 import { useMemo, useState } from 'react';
@@ -37,7 +38,7 @@ export function RegionalSection({ c, onSaved, compact, phase }: {
   const weight = workingWeight(c);
   const sources = useMemo(() => weight === null ? [] : [
     ...anestheticSourcesFromBlocks(rows, weight),
-    ...anestheticSourcesFromAdmins(admins),
+    ...anestheticSourcesFromAdmins(admins.map(derivedAdmin)),
   ], [rows, admins, weight]);
   const warnNames = useMemo(() => {
     const n: string[] = [];
@@ -65,6 +66,9 @@ export function RegionalSection({ c, onSaved, compact, phase }: {
             </div>
             {(b.anesthetics ?? []).filter(a => a.name || a.volumeMl || a.concentrationPct).map((a, i) =>
               <div key={i} className="muted small">{formatAnestheticLine(a, weight)}{weight === null && <> · <span>мг/кг: вес не выбран</span> · <ChooseWeight caseId={c.id} /></>}</div>)}
+            {regionalZeroValues(b) && <div className="lh w">{hasRegionalZeroConfirmation(b)
+              ? confirmationText(b.zeroConfirmation!)
+              : 'Нулевая концентрация или нулевой объём. Нужно подтверждение врача.'}</div>}
             {!compact && (b.adjuvant || b.guidance || b.note) && (
               <div className="muted small">
                 {[b.guidance ? guidanceLabel(b.guidance) : '', b.adjuvant ? `адъювант: ${b.adjuvant}` : '', b.note].filter(Boolean).join(' · ')}
@@ -121,7 +125,7 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
   names: string[]; catalog: { name: string; maxMgKg?: number | null }[]; drugs: Drug[]; admins: DrugAdmin[];
   others: RegionalBlock[];
   onCancel: () => void;
-  onSave: (row: RegionalBlock, extra: { blockName?: string; anesthetics: string[] }) => void;
+  onSave: (row: RegionalBlock, extra: { blockName?: string; anesthetics: string[] }) => void | Promise<void>;
 }) {
   const [blockName, setBlockName] = useState(draft?.blockName ?? '');
   const [side, setSide] = useState<BlockSide>(draft?.side ?? '');
@@ -134,6 +138,7 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
   const [note, setNote] = useState(draft?.note ?? '');
   const [pad, setPad] = useState<{ i: number; field: 'concentrationPct' | 'volumeMl' } | null>(null);
   const [nameQ, setNameQ] = useState('');
+  const [askZero, setAskZero] = useState(false);
 
   const setLine = (i: number, p: Partial<RegionalAnestheticLine>) =>
     setLines(xs => xs.map((x, j) => j === i ? { ...x, ...p } : x));
@@ -145,13 +150,13 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
   const weight = workingWeight(c);
   const sources = weight === null ? [] : [
     ...anestheticSourcesFromBlocks(preview, weight),
-    ...anestheticSourcesFromAdmins(admins),
+    ...anestheticSourcesFromAdmins(admins.map(derivedAdmin)),
   ];
   const warns = overMaxWarnings(lines.map(l => l.name), sources, catalog, drugs);
   const invalidNumber = lines.some(l => [l.concentrationPct, l.volumeMl].some(v => v.trim() !== '' && (!Number.isFinite(parseNum(v)) || parseNum(v) < 0)));
   const canSave = !invalidNumber && (blockName.trim() !== '' || lines.some(l => l.name.trim()));
 
-  const commit = () => {
+  const commit = (confirmation?: { by: string; reason: string }) => {
     if (!canSave) return;
     const anesthetics = lines
       .map(l => ({ name: l.name.trim(), drugId: l.drugId ?? null, concentrationPct: l.concentrationPct.trim(), volumeMl: l.volumeMl.trim() }))
@@ -159,9 +164,13 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
     const rec: RegionalBlock = draft
       ? { ...draft, blockName: blockName.trim(), side, anesthetics, adjuvant: adjuvant.trim(), guidance, at, note: note.trim(), phase }
       : { ...meta(), caseId: c.id, at, phase, blockName: blockName.trim(), side, anesthetics, adjuvant: adjuvant.trim(), guidance, note: note.trim() };
+    const zero = regionalZeroValues(rec);
+    if (!zero) delete rec.zeroConfirmation;
+    else if (confirmation) rec.zeroConfirmation = { by: confirmation.by.trim(), at: now(), reason: confirmation.reason.trim(), values: zero };
+    else if (!hasRegionalZeroConfirmation(rec)) { setAskZero(true); return; }
     const newAnest = anesthetics.map(a => a.name).filter(n => n && !catalog.some(x => x.name.toLowerCase() === n.toLowerCase()));
     const newBlock = blockName.trim() && !names.some(n => n.toLowerCase() === blockName.trim().toLowerCase()) ? blockName.trim() : undefined;
-    onSave(rec, { blockName: newBlock, anesthetics: newAnest });
+    return onSave(rec, { blockName: newBlock, anesthetics: newAnest });
   };
 
   const filteredNames = names.filter(n => !nameQ.trim() || n.toLowerCase().includes(nameQ.trim().toLowerCase()));
@@ -221,11 +230,18 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
           <button key={k} type="button" className={`qe-key ${k === '⌫' ? 'back' : ''}`}
             onClick={() => setLine(pad.i, { [pad.field]: applyKeypad(lines[pad.i][pad.field], k, true) })}>{k}</button>)}
       </div>}
+      {askZero && regionalZeroValues({ anesthetics: lines }) && <div className="warn" style={{ color: 'var(--amber)', marginTop: 8 }}>
+        <ConfirmationForm key={regionalZeroValues({ anesthetics: lines })} button="Подтвердить нулевые значения"
+          doctorLabel="Врач, подтвердивший нулевые значения" reasonLabel="Причина нулевых значений" reasonTitle="Причина"
+          onConfirm={(by, reason) => commit({ by, reason })}>
+          <div>Нулевая концентрация или нулевой объём. Блокада ещё не сохранена: исправьте значения или подтвердите запись. Нужно подтверждение врача.</div>
+        </ConfirmationForm>
+      </div>}
       {invalidNumber && <div className="lh w">Концентрация и объём должны быть неотрицательными числами.</div>}
       <div className="row sheet-actions">
         <button type="button" className="btn sec" onClick={onCancel}>Отмена</button>
         <div style={{ flex: 1 }} />
-        <button type="button" className="btn pri" disabled={!canSave} onClick={commit}>Сохранить</button>
+        <button type="button" className="btn pri" disabled={!canSave} onClick={() => void commit()}>Сохранить</button>
       </div>
     </div>
   </Overlay>;

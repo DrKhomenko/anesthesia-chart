@@ -240,6 +240,7 @@ export interface RegionalBlock extends Syncable {
   adjuvant?: string;
   guidance: BlockGuidance;
   note?: string;
+  zeroConfirmation?: { by: string; at: string; reason: string; values: string };
 }
 export type CaseTimerKind = 'repeat' | 'once';
 export type CaseTimerStatus = 'running' | 'due' | 'stopped';
@@ -381,6 +382,11 @@ export async function saveWithAudit<T extends Syncable>(table: Table<T, string>,
 
 async function saveWithAuditNow<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
   const d = opts.database ?? db;
+  if (entityType === 'RegionalBlock' && !next.deletedAt) {
+    const b = next as unknown as RegionalBlock;
+    if (regionalZeroValues(b) && !hasRegionalZeroConfirmation(b))
+      throw new Error('Нулевая концентрация или нулевой объём. Нужно подтверждение врача.');
+  }
   return d.transaction('rw', table, d.audit, async () => {
     const prev = await table.get(next.id);
     const rec = { ...next, updatedAt: now(), version: (prev?.version ?? 0) + 1, syncState: 'pending' as SyncState, deviceId: deviceId() };
@@ -498,11 +504,25 @@ function mgFromVolume(row: DrugAdmin): number | null {
 }
 
 /** Доза на кг для вывода: у введений с фактическим объёмом — по этому объёму и выбранному весу. */
+/** Копия только для вывода: сохранённые мг не меняются, чтобы не расходиться с другими устройствами. */
+export function derivedAdmin(a: DrugAdmin): DrugAdmin {
+  if (!a.manualOverride || a.pendingWeight || a.volumeBasis === 'unconfirmed') return a;
+  const totalMg = mgFromVolume(a);
+  return totalMg === a.totalMg ? a : { ...a, totalMg };
+}
+
 export function adminDose(a: DrugAdmin): string {
-  if (a.volumeBasis !== 'actual') return a.doseValue;
+  const manual = a.manualOverride && !a.pendingWeight && a.volumeBasis !== 'unconfirmed' && a.volumeMl != null;
+  if (a.volumeBasis !== 'actual' && !manual) return a.doseValue;
+  const d = derivedAdmin(a);
   const w = parseNum(a.weightKgUsed);
-  if (a.totalMg == null || !(w > 0)) return '';
-  return fmt(a.totalMg / w * (a.doseUnit === 'mcg/kg' ? 1000 : 1), 3);
+  if (d.totalMg == null || !(w > 0)) return a.volumeBasis === 'actual' ? '' : a.doseValue;
+  return fmt(d.totalMg / w * (a.doseUnit === 'mcg/kg' ? 1000 : 1), 3);
+}
+
+export function repeatedVolumeText(a: DrugAdmin): string | null {
+  if (!a.repeatOfId || !a.manualOverride || a.volumeMl == null || a.volumeBasis === 'unconfirmed') return null;
+  return 'Повторён введённый объём: ' + fmt(a.volumeMl) + ' мл';
 }
 
 /** Сравнение фактической дозы по ручному объёму с назначенной. Только для вывода. */
@@ -559,6 +579,19 @@ export function repeatCalculationText(a: DrugAdmin): string | null {
   return 'Новый объём повтора: ' + fmt(a.volumeMl) + ' мл. ' + a.weightKgUsed + ' кг × ' + a.doseValue + ' '
     + (a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг') + ' = ' + fmt(a.totalMg, 3) + ' мг ÷ ' + fmt(a.concentration, 3) + ' '
     + (a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл') + ' = ' + fmt(a.volumeMl!) + ' мл';
+}
+
+export function regionalZeroValues(b: Pick<RegionalBlock, 'anesthetics'>): string {
+  const zeros = (b.anesthetics ?? []).flatMap((l, i) =>
+    [l.concentrationPct, l.volumeMl].some(v => v != null && String(v).trim() !== '' && parseNum(v) === 0)
+      ? [[i, l.name.trim(), l.concentrationPct.trim(), l.volumeMl.trim()]] : []);
+  return zeros.length ? JSON.stringify(zeros) : '';
+}
+
+export function hasRegionalZeroConfirmation(b: Pick<RegionalBlock, 'anesthetics' | 'zeroConfirmation'>): boolean {
+  const c = b.zeroConfirmation;
+  const values = regionalZeroValues(b);
+  return !!values && !!c && c.values === values && clinicalConfirmationText(c.by ?? '') && clinicalConfirmationText(c.reason ?? '') && !!c.at;
 }
 
 function resolveAdminWeight(row: DrugAdmin, weightKg: string): DrugAdmin {
@@ -633,6 +666,7 @@ onWeightConflictResolved(caseId => {
 
 /** Копия введения для экспорта: скрываются только величины, для которых ещё нужен расчёт. */
 export function adminForOutput(a: DrugAdmin): DrugAdmin {
+  a = derivedAdmin(a);
   if (a.volumeBasis === 'unconfirmed') return { ...a, totalMg: null, volumeMl: null, volumeConfirmation: CONFIRM_VOLUME_TEXT } as DrugAdmin;
   if (!a.pendingWeight) return a;
   return { ...a, totalMg: null, volumeMl: a.manualOverride ? a.volumeMl : null, weightKgUsed: '', weightConflict: 'вес не выбран' } as DrugAdmin;
