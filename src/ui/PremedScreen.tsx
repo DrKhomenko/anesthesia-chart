@@ -121,7 +121,7 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
           <Field label="Ввёл" value={selected.givenBy} onChange={v => void patch(selected, { givenBy: v })} placeholder="фамилия" />
           <button type="button" className="field tpbtn" onClick={() => void repeat(selected)}>
             <span className="fl">Повтор</span>
-            <span className="tpval" style={{ color: 'var(--blue)' }}>Повторить эту дозу</span>
+            <span className="tpval" style={{ color: 'var(--brand)' }}>Повторить эту дозу</span>
           </button>
         </div>
         <DoseBlock a={selected} weightKg={c.weightKg} onPatch={p => void patch(selected, p)}
@@ -218,7 +218,7 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
   const [vol, setVol] = useState(a.volumeMl != null ? fmt(a.volumeMl) : '');
   const [reason, setReason] = useState(a.overrideReason ?? '');
   useEffect(() => { setVol(a.volumeMl != null ? fmt(a.volumeMl) : ''); setReason(a.overrideReason ?? ''); }, [a.id, a.volumeMl, a.overrideReason, a.updatedAt]);
-  return <section className="card" style={{ border: '1px solid var(--blue)' }}>
+  return <section className="card" style={{ border: '1px solid var(--brand)' }}>
     <div className="h">Расчёт дозы · {a.drugNameSnapshot}</div>
     {r.ok ? <div className="formula">{r.formula.replace(' = ', ' = ').split(' = ').length
       ? <>{weightKg || '—'} кг × {a.doseValue || '—'} {a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'} = <b>{fmt(r.totalMg, 3)} мг</b><br />{fmt(r.totalMg, 3)} мг ÷ {a.concentration} {a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'} = <b>{fmt(r.volumeMl)} мл</b></>

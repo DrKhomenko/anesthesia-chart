@@ -179,15 +179,15 @@ export function RecognitionSection({ onSaved }: { onSaved: (fn: () => Promise<un
         </div>
         <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
           {keySaved
-            ? <span className="muted small" style={{ color: 'var(--green)' }}>Ключ сохранён ✓</span>
+            ? <span className="muted small" style={{ color: 'var(--green-text)' }}>Ключ сохранён ✓</span>
             : keyDirty
               ? <span className="muted small">Ключ сохранится через мгновение…</span>
               : <span className="muted small">Ключ ещё не сохранён</span>}
           <button type="button" className="btn sm sec" disabled={probe.busy} onClick={() => void onProbe()}>Проверить подключение</button>
         </div>
-        {probe.text && <div className={probe.ok ? 'note' : 'warn'} style={{ marginTop: 0 }}>{probe.text}{probe.text === 'Пополните баланс OpenRouter' ? <> · <a href={OPENROUTER_CREDITS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--blue)', textDecoration: 'underline' }}>пополнить</a></> : null}</div>}
+        {probe.text && <div className={probe.ok ? 'note' : 'warn'} style={{ marginTop: 0 }}>{probe.text}{probe.text === 'Пополните баланс OpenRouter' ? <> · <a href={OPENROUTER_CREDITS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand)', textDecoration: 'underline' }}>пополнить</a></> : null}</div>}
         {openRouterOn
-          ? <div className="muted small">Ключ можно получить на <a href={OPENROUTER_KEYS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--blue)', textDecoration: 'underline' }}>openrouter.ai/keys</a>. Он хранится только на этом устройстве. Набор «OpenRouter — бесплатно» работает без баланса. Набор «OpenRouter» платный (Gemini 2.5 Flash, нужен баланс на счёте). Если облако не сработало, программа пробует запасные модели, а затем читает снимок на устройстве (если отмечены углы экрана). Без вашего подтверждения в карту ничего не записывается.</div>
+          ? <div className="muted small">Ключ можно получить на <a href={OPENROUTER_KEYS_URL} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand)', textDecoration: 'underline' }}>openrouter.ai/keys</a>. Он хранится только на этом устройстве. Набор «OpenRouter — бесплатно» работает без баланса. Набор «OpenRouter» платный (Gemini 2.5 Flash, нужен баланс на счёте). Если облако не сработало, программа пробует запасные модели, а затем читает снимок на устройстве (если отмечены углы экрана). Без вашего подтверждения в карту ничего не записывается.</div>
           : <div className="muted small">Ключ хранится только на этом устройстве, в историю правок не попадает. Запрос идёт прямо с планшета, поэтому обычный api.openai.com из Safari не подойдёт: нужен адрес, который разрешает запросы из браузера (например OpenRouter), либо свой прокси.</div>}
       </>}
       <button type="button" className="toggle" onClick={() => patch({ storePhotoThumbnail: !s.storePhotoThumbnail })}>

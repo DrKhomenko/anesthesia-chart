@@ -65,7 +65,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     ? c.icuLabsSnapshot.labs.map(l => ({ when: labWhen(l), text: l.text, panels: l.panels.map(p => ({ label: p.label, items: p.items })) }))
     : c.icuLink && icu ? icu.labs.map(l => ({ when: icuLabWhen(l), text: l.text, panels: l.panels.map(p => ({ label: p.analyzerLabel, items: p.items })) })) : [];
   return <div className="pdoc-page">
-    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
+    <div className="row pdoc-head" style={{ justifyContent: 'space-between', alignItems: 'flex-end' }}>
       <div className="pdoc-brand"><BrandPrintLogo /><div><h1>Анестезиологическая карта № {c.number}</h1><div className="psub">{clinicName}</div></div></div>
       <div className="psub" style={{ textAlign: 'right' }}>{new Date(c.date).toLocaleDateString('ru-RU')}</div>
     </div>

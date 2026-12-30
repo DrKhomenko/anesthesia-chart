@@ -1,3 +1,4 @@
+import { BrandLoginLogo } from './brand';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getLocalSettings, type LocalSettings } from '../db/db';
@@ -98,7 +99,8 @@ export function SyncSection() {
       {s.syncLastOkAt ? `Последняя успешная: ${fmt(s.syncLastOkAt)}${s.syncLastPushed != null ? ` (отправлено ${s.syncLastPushed})` : ''}` : 'Успешной синхронизации ещё не было'}
       {s.syncLastAttemptAt && s.syncLastAttemptAt !== s.syncLastOkAt ? ` · последняя попытка: ${fmt(s.syncLastAttemptAt)}` : ''}
     </div>
-    {!signedIn ? <div className="g">
+    {!signedIn ? <div className="g brand-login">
+      <BrandLoginLogo />
       <div className="muted small">Войдите почтой и паролем клиники (те же, что в модуле ОРИТ). Пароль вводится только здесь и не сохраняется.</div>
       <div className="g g2">
         <label className="field"><span className="fl">Почта клиники</span><input value={email} inputMode="email" autoCapitalize="off" autoComplete="username" onChange={e => setEmail(e.target.value)} /></label>

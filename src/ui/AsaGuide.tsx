@@ -20,7 +20,7 @@ export function AsaGuideSheet({ c, onClose }: { c: CaseRec; onClose: () => void 
       <div className="sh">Статус ASA <span className="muted small" style={{ fontWeight: 400 }}>· нажмите класс, чтобы выбрать</span></div>
       <div className="sheet-body" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {ASA_GUIDE.map(r => <button key={r.cls} type="button" className="btn sec" aria-pressed={c.asaClass === r.cls}
-          style={{ minHeight: 48, justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', padding: '8px 12px', gap: 12, ...(c.asaClass === r.cls ? { borderColor: 'var(--blue)', color: '#fff' } : {}) }}
+          style={{ minHeight: 48, justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', padding: '8px 12px', gap: 12, ...(c.asaClass === r.cls ? { borderColor: 'var(--brand)', color: '#fff' } : {}) }}
           onClick={() => pick(r.cls)}>
           <b style={{ fontSize: 20, minWidth: 28 }}>{r.roman}</b>
           <span style={{ fontWeight: 400, lineHeight: 1.3 }}><b>{r.text}.</b> <span className="muted">{r.examples}</span></span>

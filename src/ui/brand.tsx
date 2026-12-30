@@ -19,10 +19,19 @@ export function BrandLogo() {
   );
 }
 
-/** Цветной полный логотип для шапки печати / PDF (светлый фон). */
+/** Чёрный знак для шапки печати / PDF (светлый фон). */
 export function BrandPrintLogo() {
   return (
-    <img className="pdoc-logo" src={`${base}brand/logo-full.svg`} alt={ALT} />
+    <img className="pdoc-logo" src={`${base}brand/mark.svg`} alt={ALT} />
+  );
+}
+
+/** Цветной логотип на экране входа. */
+export function BrandLoginLogo() {
+  return (
+    <div className="brand-login-logo">
+      <img src={base + 'brand/logo-full.svg'} alt={ALT} />
+    </div>
   );
 }
 
