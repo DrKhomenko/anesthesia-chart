@@ -302,8 +302,12 @@ function shownValue(path: string, value: unknown): string {
   return String(value);
 }
 
+function doseUnitRu(unit: unknown) {
+  return unit === 'mcg/kg' ? 'мкг/кг' : unit === 'mg/kg' ? 'мг/кг' : String(unit);
+}
+
 function labelOf(path: string, row?: Record<string, unknown>): string {
-  if (path === 'doseValue' && row?.doseUnit) return 'доза, ' + String(row.doseUnit);
+  if (path === 'doseValue' && row?.doseUnit) return 'доза, ' + doseUnitRu(row.doseUnit);
   return FIELD_RU[path] ?? path;
 }
 
@@ -377,7 +381,7 @@ export function noteWriteFailed(entityType: string, row: Record<string, unknown>
   }
   if (create || !prev) {
     const name = String(row.drugNameSnapshot ?? row.name ?? row.title ?? '');
-    const dose = row.doseValue != null && row.doseValue !== '' ? ', доза ' + row.doseValue + (row.doseUnit ? ' ' + row.doseUnit : '') : '';
+    const dose = row.doseValue != null && row.doseValue !== '' ? ', доза ' + row.doseValue + (row.doseUnit ? ' ' + doseUnitRu(row.doseUnit) : '') : '';
     const text = entityType === 'DrugAdmin'
       ? 'Не сохранено: препарат ' + (name || 'без названия') + dose + ' · ' + timeText(at)
       : 'Не сохранено: ' + entityLabel(entityType) + (name ? ' «' + name + '»' : '') + ' · ' + timeText(at);
