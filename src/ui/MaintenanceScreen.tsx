@@ -63,6 +63,21 @@ function VitalsTableScroll({ ticks, entry, children }: { ticks: VitalTick[]; ent
       el.scrollTop = el.scrollHeight;
     }
   }, [key, entry]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let height = el.clientHeight;
+    const resize = () => {
+      if (el.clientHeight === height) return;
+      height = el.clientHeight;
+      el.scrollTop = el.scrollHeight;
+    };
+    const onWindowResize = () => { el.scrollTop = el.scrollHeight; height = el.clientHeight; };
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', onWindowResize);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', onWindowResize); };
+  }, []);
   return <div className="vtable-wrap" ref={ref}>{children}</div>;
 }
 
@@ -82,6 +97,8 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
 
   const [loc, setLoc] = useState<LocalSettings | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
+  const [savedTick, setSavedTick] = useState<VitalTick | null>(null);
+  const seenTicks = useRef(new Set<string>());
   const [busy, setBusy] = useState<'monitor' | 'machine' | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [quick, setQuick] = useState<QuickEntryState | null>(null);
@@ -112,14 +129,19 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     try { setQuick(JSON.parse(raw) as QuickEntryState); } catch { /* ignore */ }
   }, []);
   useEffect(() => {
+    for (const t of ticks) seenTicks.current.add(t.id);
     if (!selId && ticks.length) setSelId(ticks[ticks.length - 1].id);
-    if (selId && ticks.length && !ticks.some(t => t.id === selId)) setSelId(ticks[ticks.length - 1]?.id ?? null);
-  }, [ticks, selId]);
+    // Запись уже сохранена, но liveQuery ещё мог не показать её в списке.
+    if (selId && ticks.length && !ticks.some(t => t.id === selId) && !(savedTick?.id === selId && !seenTicks.current.has(selId))) setSelId(ticks[ticks.length - 1]?.id ?? null);
+    if (savedTick && ticks.some(t => t.id === savedTick.id)) setSavedTick(null);
+  }, [ticks, selId, savedTick]);
 
   if (!c) return <div className="main muted">Загрузка…</div>;
   const gas = resolveCaseGas({ maintenanceGas: c.maintenanceGas, inductionGas: c.induction?.gas, defaultGas: defaultGasOf(clinic) });
   const cols = [...BASE_COLS, { key: 'gas', label: gasColumnLabel(ticks, gas), get: (tick: VitalTick) => formatTickGas(tick, fmt) }];
-  const selected = ticks.find(t => t.id === selId) ?? ticks[ticks.length - 1] ?? null;
+  const awaitingSaved = savedTick && savedTick.caseId === id && !ticks.some(t => t.id === savedTick.id) && !seenTicks.current.has(savedTick.id) ? savedTick : null;
+  const displayedTicks = awaitingSaved ? [...ticks, awaitingSaved].sort((a, b) => a.at.localeCompare(b.at)) : ticks;
+  const selected = displayedTicks.find(t => t.id === selId) ?? displayedTicks[displayedTicks.length - 1] ?? null;
   const pickDevice = (type: DeviceType): DeviceRec | undefined => {
     const id = type === 'monitor' ? loc?.activeMonitorId : loc?.activeMachineId;
     return devices.find(d => d.id === id && d.type === type) ?? devices.find(d => d.type === type);
@@ -276,6 +298,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
       curr => ['header', 'premed', 'induction'].includes(curr.stage) ? { stage: 'maintenance' } : {},
     );
     onSaved('saved');
+    setSavedTick(saved);
     setSelId(saved.id);
     setVitalEntry(v => v + 1);
     setConfirm(null);
@@ -326,20 +349,20 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
       throw e;
     }
     onSaved('saved');
+    setSavedTick(saved);
     setSelId(saved.id);
     setVitalEntry(v => v + 1);
     setQuick(null);
   };
 
-  return <><div className="main main-maint"><div className="g">
-    <ReminderBar c={c} ticks={ticks} onAddEntry={openQuickEntry} />
+  return <><div className="main main-maint"><div className="g"><div className="maint-first">
     {banner && <div className="warn">{banner}</div>}
     {busy && <div className="note">Распознаю снимок {busy === 'monitor' ? 'монитора' : 'НДА'}…</div>}
-    <VitalsCard ticks={ticks} count={ticks.length} boluses={boluses}
+    <VitalsCard reminder={<ReminderBar c={c} ticks={ticks} onAddEntry={openQuickEntry} />} ticks={displayedTicks} count={displayedTicks.length} boluses={boluses}
       empty={<div className="note">{SHOW_PHOTO_BUTTONS ? 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры. Можно снять монитор или НДА — цифры всё равно нужно подтвердить.' : 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры.'} Sevo и Iso вводятся вручную: модуля газов нет.</div>}>
-      <VitalsTableScroll ticks={ticks} entry={vitalEntry}><table className="vtable">
+      <VitalsTableScroll ticks={displayedTicks} entry={vitalEntry}><table className="vtable">
         <thead><tr><th>Время</th>{cols.map(col => <th key={col.key}>{col.label}</th>)}</tr></thead>
-        <tbody>{ticks.map(t => { const inBolus = bolusesAt(boluses, t.at); return <tr key={t.id} className={`${t.id === selected?.id ? 'on' : ''} ${inBolus.length ? 'in-bolus' : ''}`} onClick={() => setSelId(t.id)}>
+        <tbody>{displayedTicks.map(t => { const inBolus = bolusesAt(boluses, t.at); return <tr key={t.id} className={`${t.id === selected?.id ? 'on' : ''} ${inBolus.length ? 'in-bolus' : ''}`} onClick={() => setSelId(t.id)}>
           <td className="l">{inBolus.length > 0 && <i className="bolus-mark" title="болюс" />}{fmtTime(new Date(t.at))}{t.lateEntry && <small className="late-note">{lateEntryText(t)}</small>}</td>
           {cols.map(col => { const value = col.get(t); return <td key={col.key} className={value === '—' ? 'vempty' : undefined}>{value}</td>; })}
         </tr>; })}</tbody>
@@ -392,6 +415,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
         {pickDevice('machine') ? `НДА: ${pickDevice('machine')!.name}` : 'НДА не выбран'}
       </div>
     </section>}
+    </div>
     <PhaseDrugs c={c} phase="maintenance" title="Препараты во время анестезии" onSaved={onSaved}
       emptyText="Дозу выбираете вы. Объём в мл посчитается сразу по весу и концентрации." />
     <InfusionsSection c={c} onSaved={onSaved} />

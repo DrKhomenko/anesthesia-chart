@@ -17,7 +17,7 @@ import { TimerBar } from './TimerBar';
 import { installReminderAudioUnlock } from './reminderAudio';
 import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
-import { listenUnsavedStorage, scanJournal, scanStoredDrafts, useQuotaMessage, useUnsavedMarks, useUnsavedNotes, useUnsavedState } from './unsaved';
+import { listenUnsavedStorage, scanJournal, scanStoredDrafts, useQuotaMessage, useUnsavedMarks, useUnsavedNotes, useUnsavedState, failedGroups, unsavedMarks, waitForWrites } from './unsaved';
 import { canRetryMark, discardUnsavedMark, retryUnsavedMark } from './unsavedRetry';
 import { ServerConflictChoice } from './ServerConflictChoice';
 import { Header } from './Header';
@@ -72,6 +72,7 @@ export function App() {
   const legacy = allMarks.filter(m => m.legacy && (route.v !== 'case' || !m.caseId || m.caseId === caseId)).filter((m, i, arr) => arr.findIndex(x => (x.caseId || x.key) === (m.caseId || m.key)) === i);
   useEffect(() => { scanStoredDrafts(); scanJournal(); return listenUnsavedStorage(); }, []);
   const [dictating, setDictating] = useState(false);
+  const [leaveFailed, setLeaveFailed] = useState(false);
   const online = useOnline(); const now = useClock();
   const sync = useSyncLoop(online);
   const syncWarning = useSyncWarning();
@@ -98,7 +99,19 @@ export function App() {
       doctor={{ name: doctor || 'Врач не указан', initials: doctorInitials }}
       sync={!online ? 'offline' : sync === 'синхр. ошибка' || sync === 'войдите на сервер' ? 'error' : 'online'}
       available={['/inpatient']}
-      onNavigate={to => { if (to === '/inpatient') void (async () => { await flushOpenCase(); window.location.assign(ICU_CHART_URL); })(); }}
+      onNavigate={to => { if (to === '/inpatient') void (async () => {
+        const active = document.activeElement;
+        if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) active.blur();
+        let failed = false;
+        try {
+          await flushOpenCase();
+          await waitForWrites();
+        } catch { failed = true; }
+        const pending = unsavedMarks().some(m => !m.legacy && !m.serverConflict && (!m.caseId || m.caseId === caseId));
+        if (failed || pending || failedGroups().length > 0) { setLeaveFailed(true); return; }
+        setLeaveFailed(false);
+        window.location.assign(ICU_CHART_URL);
+      })(); }}
     />
     <div className={`top ${route.v === 'list' ? 'top-plain' : ''} ${tlText ? 'has-dur' : ''} ${syncWarning ? 'has-sync-warning' : ''}`}>
       {route.v !== 'list' && <button type="button" className="btn sm sec to-cards" onClick={() => void goToCaseList()}>Карты</button>}
@@ -120,6 +133,7 @@ export function App() {
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
       <SyncWarning data={syncWarning} />
     </div>
+      {leaveFailed && (marks.length === 0 || save === 'saving') && <div className="note unsaved-marks" role="alert">Не сохранено. Оставайтесь на этой странице и повторите сохранение перед переходом в ОРИТ.</div>}
       {quota && <div className="note unsaved-quota" role="alert">{quota}</div>}
       {legacy.map(m => <div key={m.key} className="note unsaved-marks" role="status">
         Была несохранённая правка в карте «{m.patientName || caseNames.find(c => c.id === m.caseId)?.patientName || 'без клички'}».

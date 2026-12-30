@@ -930,19 +930,58 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 }
 @media screen and (min-width:601px) and (max-width:1280px) and (min-height:501px) and (max-height:860px){
  .hdr{min-height:50px;padding-top:2px;padding-bottom:2px}
- .main.main-maint{padding-top:8px;padding-bottom:8px}
- .main.main-maint>.g{gap:8px}
- .main.main-maint .card{padding-top:10px;padding-bottom:10px}
+}
+@media screen{
+ .main.main-maint .maint-first{display:grid;gap:inherit}
+}
+@media screen and (min-width:601px){
+ .main.main-maint{display:flex;flex-direction:column;min-height:0;padding-top:8px;padding-bottom:8px}
+ .main.main-maint>.g{display:contents}
+ .main.main-maint{gap:8px}
+ .main.main-maint .maint-first{display:flex;flex-direction:column;height:100%;flex:0 0 100%;gap:inherit}
+ .main.main-maint>.g>*,.main.main-maint .maint-first>*{flex-shrink:0}
+ .main.main-maint .card{padding-top:8px;padding-bottom:8px}
  .main.main-maint .card>.h{margin-bottom:6px}
- .main.main-maint .vtable-wrap{max-height:176px;overflow:auto}
- .main.main-maint table.vtable th{position:sticky;top:0;z-index:1;background:var(--card);box-shadow:0 1px 0 var(--line);padding-bottom:4px}
+ .main.main-maint .maint-first>.vitals-card{flex:1 1 0;min-height:min-content;display:flex;flex-direction:column}
+ .main.main-maint .vitals-card>.h{gap:8px;flex-shrink:0}
+ .main.main-maint .vitals-card>.h>.r{flex:0 0 auto}
+ .main.main-maint .vitals-card .remind-line{flex:1 1 auto;min-width:0;padding:0 2px;justify-content:center;font-size:13px;letter-spacing:0;text-transform:none}
+ .main.main-maint .vitals-card .remind-line-main{flex:0 1 auto}
+ .main.main-maint .vitals-card .remind-line-act{font-size:13px;padding:0 4px}
+ .main.main-maint .vtable-wrap{flex:1 1 0;min-height:calc(3 * 33px + 28px);max-height:none;overflow:auto}
+ .main.main-maint table.vtable th{position:sticky;top:0;z-index:1;height:28px;padding:6px 10px;background:var(--card);box-shadow:0 1px 0 var(--line);line-height:16px}
  .main.main-maint table.vtable td{padding-top:4px;padding-bottom:4px}
- .main.main-maint .minute-card>.h{margin-bottom:6px}
+ .main.main-maint .vitals-chart>div:not(.h){min-height:0;overflow:auto}
+ .main.main-maint .minute-card{flex:0 0 auto}
  .main.main-maint .minute-card .h .tpbtn{flex-direction:row;align-items:center;gap:8px}
  .main.main-maint .minute-card .h .tpbtn .fl{margin:0}
 }
-@media screen and (min-width:601px) and (max-width:1280px) and (min-height:861px) and (orientation:portrait){
- .main.main-maint .vtable-wrap{max-height:calc(6 * 33px + 36px);overflow:auto}
- .main.main-maint table.vtable th{position:sticky;top:0;z-index:1;background:var(--card);box-shadow:0 1px 0 var(--line);padding-bottom:4px}
- .main.main-maint table.vtable td{padding-top:4px;padding-bottom:4px}
+@media screen and (min-width:601px) and (max-height:860px){
+ .main.main-maint{padding-top:4px;padding-bottom:4px}
+ .main.main-maint,.main.main-maint>.g{gap:6px}
+ .main.main-maint .card{padding-top:6px;padding-bottom:6px}
+ .main.main-maint .vitals-card>.h,.main.main-maint .minute-card>.h{margin-bottom:4px}
+ .main.main-maint .minute-card .bv8{margin-bottom:6px!important}
+ .main.main-maint .minute-card .bv8 .field{flex-direction:row;align-items:baseline;justify-content:flex-start;gap:8px}
+ .main.main-maint .minute-card .mins{font-size:40px}
+ .main.main-maint .minute-card .g5,.main.main-maint .minute-card>.g2{margin-top:0!important;gap:6px}
+ .main.main-maint .minute-card .g5{margin-bottom:6px}
+ .main.main-maint .minute-card .g5>.field,.main.main-maint .minute-card>.g2>.field{flex-direction:row;align-items:center;gap:6px;padding:2px 8px;min-height:44px}
+ .main.main-maint .minute-card .g5 .fl,.main.main-maint .minute-card>.g2 .fl{flex:0 0 auto}
+ .main.main-maint .minute-card>.muted{margin-top:4px!important}
+}
+@media screen{
+ .dose-vol-unit{color:var(--sub)}
+ :root.dark .prow.on,.dark .prow.on .pg,:root.dark .prow.on .muted,:root.dark .prow.on .pv,:root.dark .prow.on [data-u]::before,
+ :root.dark table.vtable tbody tr.on td.vempty{color:#e5e7eb}
+ :root.dark table.vtable tbody tr.on td.vempty{color:#e5e7eb}
+ .remind-line-act{opacity:1}
+}
+@media screen and (min-width:601px) and (max-width:900px){
+ .main.main-maint .vitals-card>.h{gap:4px}
+ .main.main-maint .vitals-card>.h>.r{gap:5px!important}
+ .main.main-maint .vitals-card .remind-line{gap:8px;font-size:12px}
+ .main.main-maint .vitals-card .remind-line-act{font-size:12px;padding:0 0}
+ .main.main-maint .vitals-card .vt-toggle button{padding:0 6px}
+ .main.main-maint .vitals-card>.h>.r{font-size:13px}
 }

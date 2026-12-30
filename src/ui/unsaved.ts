@@ -69,6 +69,21 @@ export async function trackWrite<T>(group: string, fn: () => Promise<T>): Promis
   }
 }
 
+const queuedWrites = new Set<number>();
+export async function waitForWrites(): Promise<void> {
+  while ([...ops.values()].some(o => o.state === 'saving') || queuedWrites.size > 0) {
+    await new Promise<void>(resolve => {
+      const done = () => { listeners.delete(done); resolve(); };
+      listeners.add(done);
+    });
+  }
+}
+export function holdPendingWrite(): () => void {
+  const key = ++seq;
+  queuedWrites.add(key);
+  return () => { queuedWrites.delete(key); emit(); };
+}
+
 export function setDraftUnsaved(key: string, unsaved: boolean, note = 'Есть несохранённый черновик.') {
   const had = drafts.has(key);
   if (unsaved) drafts.set(key, note);
@@ -421,6 +436,15 @@ export function noteWriteFailed(entityType: string, row: Record<string, unknown>
   }
   const prevLeaves = flattenLeaves(prev);
   const nextLeaves = flattenLeaves(row);
+  if (entityType === 'DrugAdmin' && !sameValue(prev.volumeMl, row.volumeMl)) {
+    const name = String(row.drugNameSnapshot ?? '');
+    putMark({
+      key: 'DrugAdmin:' + row.id + ':volumeMl',
+      caseId: cid, entityType, entityId: row.id, field: 'volumeMl', path: 'volumeMl', value: row.volumeMl, at,
+      payload: row,
+      text: 'Не сохранено: ' + (name ? 'препарат ' + name + ', ' : '') + 'объём, мл = ' + shownValue('volumeMl', row.volumeMl) + ' · ' + timeText(at),
+    });
+  }
   for (const path of new Set([...Object.keys(prevLeaves), ...Object.keys(nextLeaves)])) {
     if (SKIP_PATH.has(path) || path.split('.').some(p => SKIP_PATH.has(p))) continue;
     if (sameValue(prevLeaves[path], nextLeaves[path])) continue;

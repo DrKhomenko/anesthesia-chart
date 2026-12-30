@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, workingWeight, type CaseRec, type Drug, type DrugAdmin, type DrugPhase } from '../db/db';
+import { db, patchDrugAdmin, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, workingWeight, type CaseRec, type Drug, type DrugAdmin, type DrugPhase } from '../db/db';
 import { fmt, parseNum } from '../core/logic';
 import { TimePicker, Field } from './pickers';
 import { AdminRow, CalcCard, CONC, DoseBlock, ROUTES, ROUTE_CHIP } from './PremedScreen';
@@ -37,7 +37,14 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
     onSaved('saved');
     return saved;
   };
-  const patch = (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => persist(recalcAdmin({ ...row, ...p }, workingWeight(c) ?? ''), reason);
+  const patch = async (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => {
+    onSaved('saving');
+    try {
+      const saved = await patchDrugAdmin(row, p, workingWeight(c) ?? '', c.id, reason);
+      onSaved('saved');
+      return saved;
+    } catch { onSaved('failed'); /* Ошибка показана через реестр несохранённых изменений. */ }
+  };
   const addDrug = async (d: Drug) => {
     const row = newDrugAdmin(c, d, { phase });
     await persist(row);

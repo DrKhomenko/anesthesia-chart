@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import { noteWriteFailed, noteWriteSaved, onWeightConflictResolved, trackWrite, unsavedMarks } from '../ui/unsaved';
+import { failedGroups, holdPendingWrite, noteWriteFailed, noteWriteSaved, onWeightConflictResolved, trackWrite, unsavedMarks } from '../ui/unsaved';
 import type { Species, DoseUnit, ConcUnit, VitalParam, ExamLabParam } from '../core/logic';
 import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, fmt, parseNum, attachMapToPatch, fillMapOnVitals } from '../core/logic';
 import type { InfusionSegment } from '../core/infusions';
@@ -610,6 +610,40 @@ function resolveAdminWeight(row: DrugAdmin, weightKg: string): DrugAdmin {
     next.manualOverride = false;
   }
   return next;
+}
+
+const drugChains = new Map<string, { tail: Promise<unknown>; failed: Partial<DrugAdmin>; last?: DrugAdmin }>();
+
+/** Последовательные правки одного введения не должны затирать друг друга устаревшими данными. */
+export function patchDrugAdmin(row: DrugAdmin, p: Partial<DrugAdmin>, weightKg: string, caseId: string, reason?: string | null): Promise<DrugAdmin> {
+  let chain = drugChains.get(row.id);
+  if (!chain) { chain = { tail: Promise.resolve(), failed: {} }; drugChains.set(row.id, chain); }
+  const q = chain;
+  const release = holdPendingWrite();
+  const run = q.tail.catch(() => undefined).then(async () => {
+    const stored = await db.drugAdmins.get(row.id);
+    let base = row;
+    if (stored && (q.last && (stored.version > row.version || stored.updatedAt !== row.updatedAt))) base = stored;
+    const hasFailure = failedGroups().includes('DrugAdmin:' + row.id) || unsavedMarks().some(m => !m.legacy && m.entityType === 'DrugAdmin' && m.entityId === row.id);
+    if (!hasFailure) q.failed = {};
+    const changes = { ...q.failed, ...p };
+    if (Object.keys(q.failed).length && stored) base = stored;
+    try {
+      const saved = await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin({ ...base, ...changes }, weightKg), { caseId, reason: reason ?? null });
+      q.failed = {};
+      q.last = saved;
+      return saved;
+    } catch (e) {
+      q.failed = changes;
+      if (!stored && !unsavedMarks().some(m => m.entityType === 'DrugAdmin' && m.entityId === row.id)) {
+        noteWriteFailed('DrugAdmin', { ...base, ...changes } as never, caseId, true);
+      }
+      throw e;
+    }
+  }).finally(release);
+  q.tail = run;
+  void run.catch(() => undefined);
+  return run;
 }
 
 export function recalcAdmin(row: DrugAdmin, weightKg: string): DrugAdmin {

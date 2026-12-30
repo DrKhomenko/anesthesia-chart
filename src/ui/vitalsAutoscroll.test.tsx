@@ -44,9 +44,9 @@ it('таблица показателей закреплена шапкой и �
   expect(wrap().scrollTop).toBe(280);
 
   const css = readFileSync(join(__dirname, 'styles.css'), 'utf8');
-  const portrait = css.slice(css.indexOf('(orientation:portrait)'));
-  expect(css).toContain('(orientation:portrait)');
-  expect(portrait).toMatch(/\.vtable-wrap\{[^}]*max-height:calc\(6 \* 33px \+ 36px\);overflow:auto/);
-  expect(portrait).toMatch(/table\.vtable th\{[^}]*position:sticky;top:0;[^}]*background:var\(--card\)/);
+  expect(css).toMatch(/\.vtable-wrap\{[^}]*flex:1 1 0;min-height:calc\(3 \* 33px \+ 28px\);[^}]*overflow:auto/);
+  wrap().scrollTop = 0;
+  await act(async () => { window.dispatchEvent(new Event('resize')); });
+  expect(wrap().scrollTop).toBe(280);
   expect(css).toMatch(/\.main\.main-maint table\.vtable th\{[^}]*position:sticky;top:0;[^}]*background:var\(--card\)/);
 });

@@ -4,7 +4,7 @@ import { useUnsavedMarks } from './unsaved';
 import { useEffect, useRef, useState } from 'react';
 import { IcuStaffPick } from './IcuStaffPick';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, workingWeight, adminDose, derivedAdmin, repeatedVolumeText, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
+import { db, patchDrugAdmin, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, workingWeight, adminDose, derivedAdmin, repeatedVolumeText, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit, type DoseResult } from '../core/logic';
 import { useCaseDraft } from './useCase';
 import { go, type SaveState } from './App';
@@ -60,7 +60,14 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
     onSaved('saved');
     return saved;
   };
-  const patch = (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => persist(recalcAdmin({ ...row, ...p }, workingWeight(c) ?? ''), reason);
+  const patch = async (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => {
+    onSaved('saving');
+    try {
+      const saved = await patchDrugAdmin(row, p, workingWeight(c) ?? '', c.id, reason);
+      onSaved('saved');
+      return saved;
+    } catch { onSaved('failed'); /* Ошибка показана через реестр несохранённых изменений. */ }
+  };
   const addDrug = async (d: Drug) => {
     const row = newDrugAdmin(c, d);
     await persist(row);

@@ -78,11 +78,12 @@ type View = 'table' | 'chart';
 const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'chart' ? 'chart' : 'table'; } catch { return 'table'; } };
 
 /** Карточка «Показания» с переключателем «Таблица · График». */
-export function VitalsCard({ ticks, count, right, children, empty, boluses = [] }: { ticks: TickLike[]; count: number; right?: ReactNode; children: ReactNode; empty?: ReactNode; boluses?: Infusion[] }) {
+export function VitalsCard({ ticks, count, right, children, empty, boluses = [], reminder }: { reminder?: ReactNode; ticks: TickLike[]; count: number; right?: ReactNode; children: ReactNode; empty?: ReactNode; boluses?: Infusion[] }) {
   const [view, setView] = useState<View>(readView);
   const pick = (v: View) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* ignore */ } };
-  return <section className="card">
+  return <section className={'card vitals-card' + (count > 0 && view === 'chart' ? ' vitals-chart' : '')}>
     <div className="h">Показания
+      {reminder}
       <span className="r" style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}>
         {count > 0 && <span className="vt-toggle" role="tablist">
           <button type="button" role="tab" aria-selected={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => pick('table')}>Таблица</button>

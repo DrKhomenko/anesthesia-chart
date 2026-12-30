@@ -52,12 +52,15 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
     if (due && !wasDue.current) {
       setFlash(true);
       playReminderChime(0);
-      const t = window.setTimeout(() => setFlash(false), 900);
       wasDue.current = true;
-      return () => window.clearTimeout(t);
     }
-    if (!due) wasDue.current = false;
+    if (!due) { wasDue.current = false; setFlash(false); }
   }, [due]);
+  useEffect(() => {
+    if (!flash) return;
+    const t = window.setTimeout(() => setFlash(false), 900);
+    return () => window.clearTimeout(t);
+  }, [flash]);
 
   useEffect(() => {
     if (!due || !active) return;
