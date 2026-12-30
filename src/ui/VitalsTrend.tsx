@@ -9,7 +9,7 @@ import { bolusEnd, bolusLabel, bolusStart, bolusesAt, liveBoluses } from '../cor
 
 // Без красного: серии различаются цветом и штрихом.
 export const TREND_STYLE: Record<SeriesKey, { c: string; dash?: string }> = {
-  hr: { c: '#f2f2f7' }, spo2: { c: '#0a84ff' }, etco2: { c: '#30d158', dash: '7 4' },
+  hr: { c: '#f2f2f7' }, spo2: { c: 'var(--brand)' }, etco2: { c: '#30d158', dash: '7 4' },
   sys: { c: '#64d2ff', dash: '2 3' }, dia: { c: '#64d2ff', dash: '8 4' }, map: { c: '#bf5af2' }, temp: { c: '#c7a26b' },
 };
 

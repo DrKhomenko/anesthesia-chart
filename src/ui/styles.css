@@ -1,6 +1,6 @@
 @import "./tokens.css";
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--bg:#000;--card:#111113;--field:#1c1c1e;--line:#1c1c1e;--mut:#8e8e93;--txt:#F2F2F7;--green:#30d158;--blue:#0a84ff;--orange:var(--amber);--amber:#ffb340;--red:#ff453a;--cyan:#64d2ff}
+:root{--bg:#000;--card:#111113;--field:#1c1c1e;--line:#1c1c1e;--mut:#8e8e93;--txt:#F2F2F7;--green:#30d158;--orange:var(--amber);--amber:#ffb340;--red:#ff453a;--cyan:#64d2ff}
 html,body,#root{height:100%;background:#000;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter',system-ui,sans-serif;font-feature-settings:'tnum' 1;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 body{overscroll-behavior:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
@@ -794,4 +794,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 /* iPad, портрет: колонки карты идут друг под другом */
 @media screen and (min-width:601px) and (max-width:1023px){
   .cols.cols-premed{grid-template-columns:minmax(0,1fr)}
+}
+
+/* iPad, портрет: этап «Шапка» */
+@media screen and (min-width:601px) and (max-width:1023px){
+  .cols.cols-header{grid-template-columns:minmax(0,1fr)}
+  .cols-header>*{min-width:0}
+  .bar.bar-header{flex-wrap:wrap;padding-top:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom));gap:8px 14px}
+  .bar.bar-header>.muted{flex:1 1 100%}
+  .bar.bar-header .btn{flex:0 0 auto}
 }

@@ -46,7 +46,7 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
 
   const breedItems = breeds.filter(b => b.species === c.species).map(b => ({ id: b.id, name: b.name }));
 
-  return <><div className="main"><div className="cols">
+  return <><div className="main"><div className="cols cols-header">
     <div className="g">
       <section className="card"><div className="h">Пациент<span className="r">Карта № {c.number} · {new Date(c.date).toLocaleDateString('ru-RU')}</span></div>
         <IcuPatientPicker c={c} update={update} />
@@ -133,7 +133,7 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
         </div></section>
     </div>
   </div></div>
-  <div className="bar"><span className="muted">Заполнено {filled} из {fields.length} полей · анестезиста можно указать позже</span><div style={{ flex: 1 }} />
+  <div className="bar bar-header"><span className="muted">Заполнено {filled} из {fields.length} полей · анестезиста можно указать позже</span><div style={{ flex: 1 }} />
     <button className="btn sec" onClick={async () => { await flush(); go('/'); }}>К списку</button>
     <button className="btn pri" disabled={weightBlock} title={weightBlock ? 'Сначала укажите и проверьте вес' : ''}
       onClick={async () => { update({ stage: c.stage === 'header' ? 'premed' : c.stage }); await flush(); go(`/case/${c.id}/premed`); }}>Начать премедикацию →</button></div></>;

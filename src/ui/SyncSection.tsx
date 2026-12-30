@@ -35,7 +35,7 @@ export function syncStatus(s: LocalSettings, running: boolean, online: boolean, 
   return { level: 'ok', text: `Синхронизировано${got}${wait}`, tone: n > 0 ? 'amber' : 'green', reason: null };
 }
 
-const COLORS: Record<SyncTone, string> = { mut: 'var(--mut)', amber: 'var(--orange)', blue: 'var(--blue)', red: 'var(--red)', green: 'var(--green)' };
+const COLORS: Record<SyncTone, string> = { mut: 'var(--mut)', amber: 'var(--orange)', blue: 'var(--brand)', red: 'var(--red)', green: 'var(--green)' };
 
 /** Настройки → «Синхронизация»: вход почтой и паролем клиники, выбор сервера, «Синхронизировать сейчас», статус с причиной ошибки. */
 export function SyncSection() {
