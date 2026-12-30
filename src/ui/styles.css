@@ -941,3 +941,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
  .main.main-maint .minute-card .h .tpbtn{flex-direction:row;align-items:center;gap:8px}
  .main.main-maint .minute-card .h .tpbtn .fl{margin:0}
 }
+@media screen and (min-width:601px) and (max-width:1280px) and (min-height:861px) and (orientation:portrait){
+ .main.main-maint .vtable-wrap{max-height:calc(6 * 33px + 36px);overflow:auto}
+ .main.main-maint table.vtable th{position:sticky;top:0;z-index:1;background:var(--card);padding-bottom:4px}
+ .main.main-maint table.vtable td{padding-top:4px;padding-bottom:4px}
+}
