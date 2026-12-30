@@ -1,9 +1,10 @@
 import { ChooseWeight } from './ServerConflictChoice';
+import { DoseDeviationConfirmation } from './DoseDeviationConfirmation';
 import { useUnsavedMarks } from './unsaved';
 import { useEffect, useRef, useState } from 'react';
 import { IcuStaffPick } from './IcuStaffPick';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, workingWeight, adminDose, CONFIRM_VOLUME_TEXT, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
+import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, workingWeight, adminDose, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit, type DoseResult } from '../core/logic';
 import { useCaseDraft } from './useCase';
 import { go, type SaveState } from './App';
@@ -76,7 +77,7 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
   const repeat = async (row: DrugAdmin) => {
     const src = drugs.find(d => d.id === row.drugId);
     const next = newDrugAdmin(c, src ?? { ...row, name: row.drugNameSnapshot, genericName: row.genericNameSnapshot, defaultConcentration: row.concentration, defaultRoutes: [row.route], isControlled: false, isUserAdded: true, isActive: true, minDose: null, maxDose: null } as Drug, { repeatOfId: row.repeatOfId ?? row.id });
-    const saved = await persist(recalcAdmin({ ...next, doseValue: row.doseValue, doseUnit: row.doseUnit, concentration: row.concentration, concentrationUnit: row.concentrationUnit, route: row.route, givenBy: row.givenBy || next.givenBy }, workingWeight(c) ?? ''));
+    const saved = await persist(recalcAdmin({ ...next, ...(row.volumeBasis === 'unconfirmed' ? { repeatCalculated: true } : {}), doseValue: row.doseValue, doseUnit: row.doseUnit, concentration: row.concentration, concentrationUnit: row.concentrationUnit, route: row.route, givenBy: row.givenBy || next.givenBy }, workingWeight(c) ?? ''));
     setSelId(saved.id);
   };
 
@@ -204,7 +205,9 @@ export function AdminRow({ a, on, onSelect, onTimer }: { a: DrugAdmin; on: boole
   return <div className={`prow-wrap ${on ? 'on' : ''}`}>
     <button type="button" className={`prow ${on ? 'on' : ''}`} onClick={onSelect}>
     <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{a.offFormulary ? <span className="tag neutral" style={{ marginLeft: 6 }}>{OFF_FORMULARY_LABEL}</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
-      <div className="pg">{a.genericNameSnapshot || unitDose}</div>{a.volumeBasis === 'unconfirmed' && <div className="lh w">{CONFIRM_VOLUME_TEXT}</div>}</div>
+      <div className="pg">{a.genericNameSnapshot || unitDose}</div>{a.volumeBasis === 'unconfirmed' && <div className="lh w">{CONFIRM_VOLUME_TEXT}</div>}
+      {doseDeviation(a) && <div style={{ color: 'var(--amber)', fontWeight: 600, marginTop: 4 }}>{doseDeviation(a)!.text}{doseDeviation(a)!.needsConfirmation && !doseDeviation(a)!.confirmed ? <div>Нужно подтверждение врача</div> : null}</div>}
+      {repeatCalculationText(a) && <div style={{ color: 'var(--amber)', fontWeight: 600, marginTop: 4 }}>{repeatCalculationText(a)}</div>}</div>
     <div className="pv" data-u="мг/кг">{adminDose(a) || '—'}</div>
     <div className="pvl" data-u="мл">{noWeight && !a.manualOverride ? 'Сначала выберите вес' : a.volumeBasis === 'unconfirmed' ? '—' : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</div>
     <div className="pv" data-u="всего, мг">{noWeight || a.volumeBasis === 'unconfirmed' ? '—' : a.totalMg != null ? fmt(a.totalMg, 3) : '—'}</div>
@@ -248,6 +251,8 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
   </section>;
   return <section className="card" style={{ border: '1px solid var(--brand)' }}>
     <div className="h">Расчёт дозы · {a.drugNameSnapshot}</div>
+    {doseDeviation(a) && <DoseDeviationConfirmation key={a.id + ':' + doseDeviation(a)!.text} a={a} />}
+    {repeatCalculationText(a) && <div className="warn" style={{ color: 'var(--amber)', marginBottom: 8 }}>{repeatCalculationText(a)}</div>}
     {a.volumeBasis === 'actual' || (noWeight && !a.pendingWeight) ? <div className="formula">
       {a.volumeBasis === 'actual'
         ? <>{a.volumeMl != null ? fmt(a.volumeMl) : '—'} мл × {a.concentration != null ? fmt(a.concentration, 3) : '—'} {CONC[a.concentrationUnit]} = <b>{a.totalMg != null ? fmt(a.totalMg, 3) : '—'} мг</b><br />{a.totalMg != null ? fmt(a.totalMg, 3) : '—'} мг ÷ {a.weightKgUsed || '—'} кг = <b>{adminDose(a) || '—'} {DOSE[a.doseUnit]}</b>

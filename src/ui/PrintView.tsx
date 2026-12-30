@@ -1,4 +1,4 @@
-import { workingWeight, adminDose, CONFIRM_VOLUME_TEXT } from '../db/db';
+import { workingWeight, adminDose, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT } from '../db/db';
 import { useUnsavedMarks } from './unsaved';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick, lateEntryText } from '../db/db';
@@ -114,7 +114,13 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     {admins.length === 0 ? <div className="psub">Нет записей</div> :
       <table><thead><tr><th>Этап</th><th>Время</th><th>Препарат</th><th>Доза</th><th>мл</th><th>мг</th><th>Конц.</th><th>Путь</th><th>Ввёл</th></tr></thead><tbody>
         {admins.map(a => <tr key={a.id}><td>{PHASE_RU[a.phase] ?? a.phase}</td><td>{tm(a.givenAt)}</td><td>{a.drugNameSnapshot}{a.offFormulary ? <> <OffTag /></> : null}</td>
-          <td className="n">{adminDose(a) ? adminDose(a) + ' ' + (a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг') : '—'}</td><td className="n">{a.pendingWeight && !(a.manualOverride && a.volumeMl != null) ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? CONFIRM_VOLUME_TEXT : n(a.volumeMl, 2)}</td><td className="n">{a.pendingWeight ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? '—' : n(a.totalMg, 3)}</td>
+          <td className="n">{adminDose(a) ? adminDose(a) + ' ' + (a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг') : '—'}
+            {doseDeviation(a) && <div style={{ color: '#a86400', fontWeight: 600, borderBottom: '1px solid #a86400' }}><div>{doseDeviation(a)!.text}</div>
+              {doseDeviation(a)!.needsConfirmation && <div>{doseDeviation(a)!.confirmed
+                ? 'Подтвердил врач: ' + a.doseDeviationConfirmation!.by + ', ' + fmtTime(new Date(a.doseDeviationConfirmation!.at)) + '. Причина: ' + a.doseDeviationConfirmation!.reason
+                : 'Нужно подтверждение врача'}</div>}</div>}
+            {repeatCalculationText(a) && <div style={{ fontWeight: 600 }}>{repeatCalculationText(a)}</div>}
+          </td><td className="n">{a.pendingWeight && !(a.manualOverride && a.volumeMl != null) ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? CONFIRM_VOLUME_TEXT : n(a.volumeMl, 2)}</td><td className="n">{a.pendingWeight ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? '—' : n(a.totalMg, 3)}</td>
           <td className="n">{a.concentration != null ? `${fmt(a.concentration, 3)} ${a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'}` : '—'}</td>
           <td>{a.route}</td><td>{v(a.givenBy)}</td></tr>)}
       </tbody></table>}

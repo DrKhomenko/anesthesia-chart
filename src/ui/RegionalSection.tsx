@@ -7,7 +7,7 @@ import {
   CLINIC_SETTINGS_ID, clinicBlockNames, clinicLocalAnesthetics, db, meta, saveWithAudit, softDelete,
   type CaseRec, type Drug, type DrugAdmin, type DrugPhase, type RegionalAnestheticLine, type RegionalBlock,
 } from '../db/db';
-import { canAddCatalogItem, fmtTime } from '../core/logic';
+import { canAddCatalogItem, fmtTime, parseNum } from '../core/logic';
 import {
   BLOCK_GUIDANCE_RU, BLOCK_SIDE_RU, formatAnestheticLine, guidanceLabel, liveBlocks,
   localAnestheticMg, mgPerKg, formatMg, formatMgKg, overMaxWarnings, sideLabel,
@@ -64,7 +64,7 @@ export function RegionalSection({ c, onSaved, compact, phase }: {
               <span className="inf-rate">{fmtTime(new Date(b.at))}{b.side ? ` · ${sideLabel(b.side)}` : ''}</span>
             </div>
             {(b.anesthetics ?? []).filter(a => a.name || a.volumeMl || a.concentrationPct).map((a, i) =>
-              <div key={i} className="muted small">{formatAnestheticLine(a, weight)}{weight === null && <> · <ChooseWeight caseId={c.id} /></>}</div>)}
+              <div key={i} className="muted small">{formatAnestheticLine(a, weight)}{weight === null && <> · <span>мг/кг: вес не выбран</span> · <ChooseWeight caseId={c.id} /></>}</div>)}
             {!compact && (b.adjuvant || b.guidance || b.note) && (
               <div className="muted small">
                 {[b.guidance ? guidanceLabel(b.guidance) : '', b.adjuvant ? `адъювант: ${b.adjuvant}` : '', b.note].filter(Boolean).join(' · ')}
@@ -148,7 +148,8 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
     ...anestheticSourcesFromAdmins(admins),
   ];
   const warns = overMaxWarnings(lines.map(l => l.name), sources, catalog, drugs);
-  const canSave = blockName.trim() !== '' || lines.some(l => l.name.trim());
+  const invalidNumber = lines.some(l => [l.concentrationPct, l.volumeMl].some(v => v.trim() !== '' && (!Number.isFinite(parseNum(v)) || parseNum(v) < 0)));
+  const canSave = !invalidNumber && (blockName.trim() !== '' || lines.some(l => l.name.trim()));
 
   const commit = () => {
     if (!canSave) return;
@@ -197,11 +198,11 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
             </div>
             <div className="g g2">
               <NumPadField label="Концентрация, %" value={line.concentrationPct} active={pad?.i === i && pad.field === 'concentrationPct'}
-                onFocus={() => setPad({ i, field: 'concentrationPct' })} />
+                onFocus={() => setPad({ i, field: 'concentrationPct' })} onChange={v => setLine(i, { concentrationPct: v })} />
               <NumPadField label="Объём, мл" value={line.volumeMl} active={pad?.i === i && pad.field === 'volumeMl'}
-                onFocus={() => setPad({ i, field: 'volumeMl' })} />
+                onFocus={() => setPad({ i, field: 'volumeMl' })} onChange={v => setLine(i, { volumeMl: v })} />
             </div>
-            <div className="muted small">{mg != null ? `${formatMg(mg)}${per != null ? ` · ${formatMgKg(per)}` : weight === null || weight ? '' : ' · вес не указан'}` : 'мг посчитаются из % и мл'}{weight === null && <> · <ChooseWeight caseId={c.id} /></>}</div>
+            <div className="muted small">{mg != null ? `${formatMg(mg)}${per != null ? ` · ${formatMgKg(per)}` : weight === null || weight ? '' : ' · вес не указан'}` : 'мг посчитаются из % и мл'}{weight === null && <> · <span>мг/кг: вес не выбран</span> · <ChooseWeight caseId={c.id} /></>}</div>
           </div>;
         })}
         {lines.length < 2 && <button type="button" className="btn sm sec" onClick={() => setLines(xs => [...xs, EMPTY_LINE()])}>+ Второй анестетик (смесь)</button>}
@@ -220,6 +221,7 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
           <button key={k} type="button" className={`qe-key ${k === '⌫' ? 'back' : ''}`}
             onClick={() => setLine(pad.i, { [pad.field]: applyKeypad(lines[pad.i][pad.field], k, true) })}>{k}</button>)}
       </div>}
+      {invalidNumber && <div className="lh w">Концентрация и объём должны быть неотрицательными числами.</div>}
       <div className="row sheet-actions">
         <button type="button" className="btn sec" onClick={onCancel}>Отмена</button>
         <div style={{ flex: 1 }} />
@@ -229,13 +231,11 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
   </Overlay>;
 }
 
-function NumPadField({ label, value, active, onFocus }: { label: string; value: string; active: boolean; onFocus: () => void }) {
-  return <button type="button" className={`field reg-num ${active ? 'on' : ''}`} onClick={e => {
-    const el = e.currentTarget;
-    onFocus();
-    requestAnimationFrame(() => el?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
-  }}>
+function NumPadField({ label, value, active, onFocus, onChange }: { label: string; value: string; active: boolean; onFocus: () => void; onChange: (v: string) => void }) {
+  return <label className={"field reg-num" + (active ? " on" : "")}>
     <span className="fl">{label}</span>
-    <span className="reg-num-v">{value || '—'}</span>
-  </button>;
+    <input className="reg-num-v" aria-label={label} inputMode="decimal" value={value} placeholder="—"
+      onFocus={e => { const el = e.currentTarget; onFocus(); requestAnimationFrame(() => el?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }} onClick={() => onFocus()} onChange={e => onChange(e.target.value)}
+      style={{ width: '100%', minWidth: 0, background: 'transparent', border: 0, padding: 0, color: 'inherit' }} />
+  </label>;
 }

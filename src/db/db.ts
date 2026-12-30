@@ -186,6 +186,13 @@ export interface DrugAdmin extends Syncable {
   pendingWeight?: boolean;
   /** unconfirmed — после выбора веса ждём подтверждения объёма; actual — мг считаются по введённому объёму. */
   volumeBasis?: 'unconfirmed' | 'actual';
+  /** Повтор неподтверждённой дозы с новым расчётом от выбранного веса. */
+  repeatCalculated?: boolean;
+  doseDeviationConfirmation?: {
+    by: string; at: string; reason: string;
+    doseValue: string; doseUnit: DoseUnit; actual: number;
+    volumeMl: number | null; concentration: number | null; concentrationUnit: ConcUnit; weightKgUsed: string;
+  };
   /** Препарат не из утверждённого справочника. Старые записи без поля открываются как обычно. */
   offFormulary?: boolean;
   draftId?: string;
@@ -498,6 +505,62 @@ export function adminDose(a: DrugAdmin): string {
   return fmt(a.totalMg / w * (a.doseUnit === 'mcg/kg' ? 1000 : 1), 3);
 }
 
+/** Сравнение фактической дозы по ручному объёму с назначенной. Только для вывода. */
+export function doseDeviation(a: DrugAdmin) {
+  if (!a.manualOverride || a.pendingWeight || a.volumeBasis === 'unconfirmed' || a.volumeMl == null) return null;
+  const prescribed = parseNum(a.doseValue), w = parseNum(a.weightKgUsed), mg = mgFromVolume(a);
+  if (!(prescribed > 0) || !(w > 0) || mg == null) return null;
+  const actual = mg / w * (a.doseUnit === 'mcg/kg' ? 1000 : 1);
+  const eps = Math.max(prescribed, actual) * 1e-9;
+  if (Math.abs(actual - prescribed) <= eps) return null;
+  // Правило МИС: строго больше чем в 2 раза, в любую сторону.
+  const needsConfirmation = actual > prescribed * 2 + eps || actual < prescribed / 2 - eps;
+  const c = a.doseDeviationConfirmation;
+  const confirmed = !!c && c.doseValue === a.doseValue && c.doseUnit === a.doseUnit && Math.abs(c.actual - actual) <= eps
+    && c.volumeMl === a.volumeMl && c.concentration === a.concentration && c.concentrationUnit === a.concentrationUnit && c.weightKgUsed === a.weightKgUsed;
+  let shown = fmt(actual, 3);
+  if (parseNum(shown) === parseNum(fmt(prescribed, 3))) shown = String(Number(actual.toPrecision(6))).replace('.', ',');
+  return {
+    actual, needsConfirmation, confirmed,
+    text: 'назначено ' + a.doseValue + ' → введено ' + shown + ' ' + (a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'),
+  };
+}
+
+export function clinicalConfirmationText(text: string): boolean {
+  const v = text.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.!;:?,。]+$/u, '').trim();
+  if (!/[\p{L}\p{N}]/u.test(v)) return false;
+  return !['нет', 'см выше', 'см. выше', 'см.выше', 'смотрите выше', 'см ниже', 'см. ниже', 'норма', 'норм', 'н/д',
+    'нет данных', 'не указано', 'не указан', 'неизвестно', 'n/a', 'na', 'none', 'null', 'todo', 'т.д.', 'и т.д.',
+    'то же', 'то же самое'].includes(v);
+}
+
+export async function confirmDoseDeviation(shown: DrugAdmin, by: string, reason: string): Promise<void> {
+  if (!clinicalConfirmationText(by) || !clinicalConfirmationText(reason)) throw new Error('Укажите врача и причину расхождения.');
+  await db.transaction('rw', db.drugAdmins, db.audit, async () => {
+    const current = await db.drugAdmins.get(shown.id);
+    const d = current && doseDeviation(current);
+    const before = doseDeviation(shown);
+    if (!current || current.deletedAt || !d || !d.needsConfirmation || !before || d.text !== before.text
+      || current.volumeMl !== shown.volumeMl || current.concentration !== shown.concentration
+      || current.concentrationUnit !== shown.concentrationUnit || current.weightKgUsed !== shown.weightKgUsed
+      || current.doseValue !== shown.doseValue || current.doseUnit !== shown.doseUnit) {
+      throw new Error('Введение изменилось. Проверьте дозу и подтвердите расхождение ещё раз.');
+    }
+    await saveWithAudit(db.drugAdmins, 'DrugAdmin', { ...current, doseDeviationConfirmation: {
+      by: by.trim(), at: now(), reason: reason.trim(), doseValue: current.doseValue, doseUnit: current.doseUnit, actual: d.actual,
+      volumeMl: current.volumeMl, concentration: current.concentration, concentrationUnit: current.concentrationUnit, weightKgUsed: current.weightKgUsed,
+    } }, { caseId: current.caseId, by: by.trim(), reason: 'подтверждено расхождение доз' });
+  });
+}
+
+export function repeatCalculationText(a: DrugAdmin): string | null {
+  if (!a.repeatCalculated || a.pendingWeight || a.manualOverride || a.volumeBasis) return null;
+  if (a.volumeMl == null || a.totalMg == null || a.concentration == null) return null;
+  return 'Новый объём повтора: ' + fmt(a.volumeMl) + ' мл. ' + a.weightKgUsed + ' кг × ' + a.doseValue + ' '
+    + (a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг') + ' = ' + fmt(a.totalMg, 3) + ' мг ÷ ' + fmt(a.concentration, 3) + ' '
+    + (a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл') + ' = ' + fmt(a.volumeMl!) + ' мл';
+}
+
 function resolveAdminWeight(row: DrugAdmin, weightKg: string): DrugAdmin {
   const next: DrugAdmin = { ...row, weightKgUsed: weightKg, totalMg: null, volumeMl: null };
   delete next.pendingWeight;
@@ -625,6 +688,7 @@ export function repeatDrugAdmin(c: CaseRec, row: DrugAdmin, opts: { givenAt?: st
     concentration, concentrationUnit,
     totalMg: row.totalMg, volumeMl: row.volumeMl, manualOverride: row.manualOverride, overrideReason: row.overrideReason,
     ...(row.volumeBasis === 'actual' ? { volumeBasis: 'actual' as const } : {}),
+    ...(row.volumeBasis === 'unconfirmed' ? { repeatCalculated: true } : {}),
     route: row.route, givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || row.givenBy,
     note: '', repeatOfId: row.repeatOfId ?? row.id, nextDueAt: null,
     ...(row.offFormulary ? { offFormulary: true } : {}),
