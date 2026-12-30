@@ -5,17 +5,23 @@ const ALT = 'Крымский ветеринарный госпиталь';
 export const APP_VERSION = pkg.version;
 export const APP_NAME = 'Анестезиологическая карта';
 
-/** Белый знак 28–32 px для шапки списка карт (тёмная тема). */
+/** Плоский знак 28–32 px для светлой шапки; белый — для тёмной. */
 export function BrandMark() {
   return (
-    <img className="brand-mark" src={`${base}brand/mark-white.svg`} width={32} height={32} alt={ALT} />
+    <span className="brand-mark-wrap" role="img" aria-label={ALT}>
+      <img className="brand-mark light-only" src={base + 'brand/mark-flat.svg'} width={32} height={32} alt="" />
+      <img className="brand-mark dark-only" src={base + 'brand/mark-white.svg'} width={32} height={32} alt="" />
+    </span>
   );
 }
 
-/** Полный белый логотип, без подложки. */
+/** Полный логотип: цветной на светлом, белый на тёмном, без подложки. */
 export function BrandLogo() {
   return (
-    <img className="brand-logo" src={`${base}brand/logo-full-white.svg`} alt={ALT} />
+    <span className="brand-logo-wrap" role="img" aria-label={ALT}>
+      <img className="brand-logo light-only" src={base + 'brand/logo-full.svg'} alt="" />
+      <img className="brand-logo dark-only" src={base + 'brand/logo-full-white.svg'} alt="" />
+    </span>
   );
 }
 

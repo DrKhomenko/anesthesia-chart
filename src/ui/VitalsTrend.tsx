@@ -9,8 +9,8 @@ import { bolusEnd, bolusLabel, bolusStart, bolusesAt, liveBoluses } from '../cor
 
 // Без красного: серии различаются цветом и штрихом.
 export const TREND_STYLE: Record<SeriesKey, { c: string; dash?: string }> = {
-  hr: { c: '#f2f2f7' }, spo2: { c: 'var(--brand)' }, etco2: { c: '#30d158', dash: '7 4' },
-  sys: { c: '#64d2ff', dash: '2 3' }, dia: { c: '#64d2ff', dash: '8 4' }, map: { c: '#bf5af2' }, temp: { c: '#c7a26b' },
+  hr: { c: 'var(--txt)' }, spo2: { c: 'var(--brand)' }, etco2: { c: 'var(--trend-etco2)', dash: '7 4' },
+  sys: { c: 'var(--cyan)', dash: '2 3' }, dia: { c: 'var(--cyan)', dash: '8 4' }, map: { c: 'var(--trend-map)' }, temp: { c: 'var(--trend-temp)' },
 };
 
 function useWidth<T extends HTMLElement>() {
@@ -40,10 +40,10 @@ function Plot({ series, t0, t1, range, h, W, showTime }: { series: Series[]; t0:
   const ticksX: number[] = []; for (let t = Math.ceil(t0 / stepMs) * stepMs; t <= t1; t += stepMs) ticksX.push(t);
   const dec = range[1] - range[0] < 5 ? 1 : 0;
   return <svg className="trend-dark" viewBox={'0 0 ' + W + ' ' + h} width={W} height={h} role="img" aria-label="График показателей">
-    {ticksY.map(v => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#2c2c2e" strokeWidth={1} />
-      <text x={L - 6} y={y(v) + 4} fontSize={12} fill="#8e8e93" textAnchor="end">{fmt(v, dec)}</text></g>)}
-    {ticksX.map(t => <g key={t}><line x1={x(t)} x2={x(t)} y1={T} y2={h - B} stroke="#1c1c1e" strokeWidth={1} />
-      {showTime && <text x={x(t)} y={h - 7} fontSize={12} fill="#8e8e93" textAnchor="middle">{fmtTime(new Date(t))}</text>}</g>)}
+    {ticksY.map(v => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--line2)" strokeWidth={1} />
+      <text x={L - 6} y={y(v) + 4} fontSize={12} fill="var(--mut)" textAnchor="end">{fmt(v, dec)}</text></g>)}
+    {ticksX.map(t => <g key={t}><line x1={x(t)} x2={x(t)} y1={T} y2={h - B} stroke="var(--line)" strokeWidth={1} />
+      {showTime && <text x={x(t)} y={h - 7} fontSize={12} fill="var(--mut)" textAnchor="middle">{fmtTime(new Date(t))}</text>}</g>)}
     {series.map(s => { const st = TREND_STYLE[s.key];
       return <g key={s.key}>
         {s.points.length > 1 && <polyline fill="none" stroke={st.c} strokeWidth={2.5} strokeDasharray={st.dash} strokeLinejoin="round" points={s.points.map(p => x(p.t).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ')} />}

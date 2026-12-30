@@ -4,10 +4,18 @@
   --brand-fg:#ffffff;
   --brand-accent:#048F9E;
   --brand-purple:#542A68;
-  --green-text:color-mix(in srgb,#1f9d55 55%,var(--txt));
+  --green-text:#176b3a;
+  --lab:#825500;
+  --trend-etco2:#1a7f37;
+  --trend-map:#7b3fa0;
+  --trend-temp:#80571f;
 }
 :root.dark{
   --brand:#2BB0BF;
   --brand-fg:#0b1416;
   --green-text:#30d158;
+  --lab:#ffb340;
+  --trend-etco2:#30d158;
+  --trend-map:#bf5af2;
+  --trend-temp:#c7a26b;
 }

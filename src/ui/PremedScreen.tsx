@@ -219,9 +219,9 @@ export function AdminRow({ a: stored, on, onSelect, onTimer }: { a: DrugAdmin; o
     <div className="pvl" data-u="мл">{noWeight && !a.manualOverride ? 'Сначала выберите вес' : a.volumeBasis === 'unconfirmed' ? '—' : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</div>
     <div className="pv" data-u="всего, мг">{noWeight || a.volumeBasis === 'unconfirmed' ? '—' : a.totalMg != null ? fmt(a.totalMg, 3) : '—'}</div>
     <div className="pv muted" data-u="мг/мл">{a.concentration != null ? fmt(a.concentration, 3) : '—'}</div>
-    <div data-u="путь"><span className="chip" style={{ margin: 0, background: '#2c2c2e', color: '#fff', height: 40, minHeight: 40 }}>{ROUTE_CHIP[a.route] ?? a.route}</span></div>
+    <div data-u="путь"><span className="chip" style={{ margin: 0, background: 'var(--raised)', color: 'var(--txt)', height: 44, minHeight: 44 }}>{ROUTE_CHIP[a.route] ?? a.route}</span></div>
     <div className="pv" data-u="время">{new Date(a.givenAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
-    <div className="pv hid" style={{ fontSize: 15, color: '#c7c7cc' }}>{a.givenBy || '—'}</div>
+    <div className="pv hid" style={{ fontSize: 15, color: 'var(--sub)' }}>{a.givenBy || '—'}</div>
     </button>
     {noWeight && <ChooseWeight caseId={a.caseId} />}
     {onTimer && <button type="button" className="btn sm sec tmr-hit" aria-label="Таймер" onClick={onTimer}>⏱</button>}

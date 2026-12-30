@@ -65,7 +65,7 @@ export function IcuInbox() {
     {state === 'idle' && plans && plans.length === 0 && <div className="muted small">Запросов за последние 36 часов нет. Врач ОРИТ нажимает «Анестезия» в листе пациента — запрос появится здесь.</div>}
     {plans?.map(p => {
       const imp = planToImport(p);
-      return <div key={p.linkId} style={{ borderTop: '1px solid #2c2c2e', padding: '10px 0' }}>
+      return <div key={p.linkId} style={{ borderTop: '1px solid var(--line)', padding: '10px 0' }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <b style={{ fontSize: 20 }}>{p.name || 'Без клички'}</b>
           <span className="muted">{[p.speciesRaw, p.weightKg && `${p.weightKg.replace('.', ',')} кг`, p.age].filter(Boolean).join(' · ')}</span>

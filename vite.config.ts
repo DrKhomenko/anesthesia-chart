@@ -8,7 +8,7 @@ export default defineConfig({
     registerType: 'autoUpdate',
     includeAssets: ['icon-180.png', 'ocr/*', 'favicon.ico', 'favicon.svg', 'favicon-32.png', 'icon-maskable-512.png'],
     manifest: { name: 'Анестезиологическая карта', short_name: 'Наркоз', lang: 'ru', display: 'standalone', orientation: 'landscape',
-      background_color: '#000000', theme_color: '#000000', start_url: './', scope: './',
+      background_color: '#f5f5f7', theme_color: '#f5f5f7', start_url: './', scope: './',
       icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] },
     workbox: {
       importScripts: ['push-sw.js'],

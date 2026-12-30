@@ -20,10 +20,11 @@ import { DictationSheet } from './DictationSheet';
 import { listenUnsavedStorage, scanJournal, scanStoredDrafts, useQuotaMessage, useUnsavedMarks, useUnsavedNotes, useUnsavedState } from './unsaved';
 import { canRetryMark, discardUnsavedMark, retryUnsavedMark } from './unsavedRetry';
 import { ServerConflictChoice } from './ServerConflictChoice';
-import { BrandMark } from './brand';
+import { Header } from './Header';
+import { PatientStrip } from './PatientStrip';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
-import { ANESTHESIA_CHART_URL, isGithubPagesHost } from '../core/icuLink';
+import { ANESTHESIA_CHART_URL, ICU_CHART_URL, isGithubPagesHost } from '../core/icuLink';
 import { MissingCaseCard } from './MissingCase';
 
 export const STAGES: { key: Stage; ru: string }[] = [
@@ -87,13 +88,27 @@ export function App() {
   const sub = route.v === 'case' && cur ? subtitle(cur) : 'Крымский ветеринарный госпиталь';
   if (route.v === 'print') return <><SyncWarning data={syncWarning} place="noprint" /><PrintView id={route.id} /></>;
 
+  const doctor = cur?.anesthesiologist?.trim() || '';
+  const doctorInitials = doctor.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+  const patientWeight = cur ? workingWeight(cur) : null;
   return <div className="app">
+    <Header
+      doctor={{ name: doctor || 'Врач не указан', initials: doctorInitials }}
+      sync={!online ? 'offline' : sync === 'синхр. ошибка' || sync === 'войдите на сервер' ? 'error' : 'online'}
+      available={['/inpatient']}
+      onNavigate={to => { if (to === '/inpatient') void (async () => { await flushOpenCase(); window.location.assign(ICU_CHART_URL); })(); }}
+    />
     <div className={`top ${tlText ? 'has-dur' : ''} ${syncWarning ? 'has-sync-warning' : ''}`}>
       {route.v !== 'list' && <button type="button" className="btn sm sec to-cards" onClick={() => void goToCaseList()}>Карты</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => requestTimerStart({ type: 'free' })} aria-label="Таймер">⏱</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => setDictating(true)} aria-label="Надиктовать">🎙 Надиктовать</button>}
-      {route.v === 'list' && <BrandMark />}
-      <div className="pt"><b>{title}</b><span>{sub}</span>{route.v === 'case' && cur && <IcuLinkBadge c={cur} />}</div>
+      <div className="pt">{route.v === 'case' && cur ? <>
+        <PatientStrip name={cur.patientName || 'Без клички'} species={SPECIES_RU[cur.species].toLowerCase()}
+          weight={{ weight_kg: patientWeight !== null && Number.isFinite(parseNum(patientWeight)) ? parseNum(patientWeight) : null, weighed_at: null,
+            weight_status: patientWeight === null ? 'Сначала выберите вес' : null }}
+          asa={cur.asaClass ? cur.asaClass + (cur.asaEmergency ? 'E' : '') : null} />
+        <div className="pt-extra">{[cur.ageText || null, SEX_RU[cur.sex] ?? null].filter(Boolean).join(' · ')}<IcuLinkBadge c={cur} /></div>
+      </> : <><b>{title}</b><span>{sub}</span></>}</div>
       {route.v === 'case' ? <nav className="steps">{STAGES.map((s, i) =>
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
         : <div style={{ marginLeft: 'auto' }} />}
@@ -149,7 +164,7 @@ function CaseList() {
       <span className="muted small">№ {c.number} · {new Date(c.date).toLocaleDateString('ru-RU')}{c.icuLink ? ' · из ОРИТ' : ''}</span>
       <b>{c.patientName || 'Без клички'} · {SPECIES_RU[c.species].toLowerCase()}</b>{allMarks.some(m => m.caseId === c.id) && <span className="tag unsaved-badge">Не сохранено</span>}
       <span className="muted">{subtitle(c)}</span>
-      <span className="small" style={{ color: '#c7c7cc' }}>{c.operation || 'Операция не указана'} · этап: {STAGES.find(s => s.key === c.stage)?.ru ?? 'закрыта'}</span>
+      <span className="small" style={{ color: 'var(--sub)' }}>{c.operation || 'Операция не указана'} · этап: {STAGES.find(s => s.key === c.stage)?.ru ?? 'закрыта'}</span>
     </button>)}</div>
   </div>
   <div className="bar"><span className="muted">{cases ? `Карт: ${cases.length}` : ''}</span><div style={{ flex: 1 }} />

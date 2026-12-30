@@ -118,7 +118,7 @@ export function PushSection() {
       ))}
       <div className="muted small">«Давно без записи» — по интервалу напоминания, выставленному на этом устройстве, только пока идёт анестезия (поддержание и пробуждение).</div>
       <div className="muted small">Окончание инфузии: у инфузии в карте не задаётся объём, поэтому время окончания не рассчитывается и такие уведомления пока не приходят.</div>
-      {note && <div className="small" style={{ marginTop: 6, ...(grey ? { color: '#8e8e93' } : {}) }}>{note}</div>}
+      {note && <div className="small" style={{ marginTop: 6, ...(grey ? { color: 'var(--mut)' } : {}) }}>{note}</div>}
     </section>
   );
 }

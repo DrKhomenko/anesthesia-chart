@@ -137,9 +137,9 @@ export function SyncSection() {
   return <section ref={section} id="sync-settings" className="card" style={{ marginTop: 16 }} aria-label="Синхронизация">
     <div className="h">Синхронизация</div>
     <div className="muted small" style={{ marginBottom: 10 }}>Карты всегда сохраняются на этом устройстве. Синхронизация — по желанию: копия на сервере клиники, чтобы открыть те же карты на iPad, iPhone и компьютере. Имя владельца животного на сервер не отправляется — оно остаётся только на том устройстве, где введено.</div>
-    <div className="note" role="status" style={{ borderLeft: `4px solid ${COLORS[st.tone]}`, color: '#fff' }}><b>{st.text}</b></div>
+    <div className="note" role="status" style={{ borderLeft: `4px solid ${COLORS[st.tone]}`, color: 'var(--txt)' }}><b>{st.text}</b></div>
     {st.reason && <div className="note sync-reason" style={{ marginTop: 6, borderLeft: `4px solid ${COLORS[st.tone]}` }}>
-      <div style={{ color: '#fff' }}>{st.reason}</div>
+      <div style={{ color: 'var(--txt)' }}>{st.reason}</div>
     </div>}
     <div className="muted small" style={{ margin: '6px 0 10px' }}>
       {s.syncLastOkAt ? `Последняя успешная: ${fmt(s.syncLastOkAt)}${s.syncLastPushed != null ? ` (отправлено ${s.syncLastPushed})` : ''}` : 'Успешной синхронизации ещё не было'}
@@ -168,7 +168,7 @@ export function SyncSection() {
         <button type="button" className="link" disabled={busy} onClick={() => void syncSignOut().then(() => setMsg('Вы вышли. Карты на устройстве остались, отправка остановлена.'))}>Выйти</button>{' · '}
         <button type="button" className="link" disabled={busy} onClick={() => void syncSignOut().then(() => { setServerOpen(true); setMsg('Выберите сервер и войдите заново. Карты на устройстве остались.'); })}>Сменить сервер</button></div>
     </div>}
-    {msg && <div className="note" style={{ marginTop: 8, color: '#fff' }}>{msg}</div>}
+    {msg && <div className="note" style={{ marginTop: 8, color: 'var(--txt)' }}>{msg}</div>}
     {persisted !== null && <div style={{ marginTop: 12 }}>Хранилище защищено от автоочистки: {persisted ? 'да' : 'нет'}</div>}
     <div style={{ marginTop: 10 }}>
       <button type="button" className="btn sm sec" onClick={() => void downloadAllCases().catch(() => setMsg('Не удалось сохранить карты в файл. Карты на устройстве остались без изменений.'))}>Сохранить все карты в файл</button>

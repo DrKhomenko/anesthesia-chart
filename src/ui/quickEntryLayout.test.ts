@@ -36,7 +36,7 @@ describe('«Новая запись»: клавиатура на iPhone и пр�
   it('«не понял» на этом экране — обычный размер и вес, янтарный', () => {
     expect(tail).toMatch(/\.qe-sheet \.qe-voice-unk\{[^}]*font-weight:400/);
     expect(tail).toMatch(/\.qe-sheet \.qe-voice-unk\{[^}]*font-size:14px/);
-    expect(tail).toMatch(/\.qe-sheet \.qe-voice-unk\{[^}]*color:var\(--amber\)/);
+    expect(tail).toMatch(/\.qe-sheet \.qe-voice-unk\{[^}]*color:var\(--amber-text\)/);
   });
 
   it('голосовая фраза — многострочное поле, переносится целиком', () => {

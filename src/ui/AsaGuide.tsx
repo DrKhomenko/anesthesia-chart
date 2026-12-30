@@ -20,13 +20,13 @@ export function AsaGuideSheet({ c, onClose }: { c: CaseRec; onClose: () => void 
       <div className="sh">Статус ASA <span className="muted small" style={{ fontWeight: 400 }}>· нажмите класс, чтобы выбрать</span></div>
       <div className="sheet-body" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {ASA_GUIDE.map(r => <button key={r.cls} type="button" className="btn sec" aria-pressed={c.asaClass === r.cls}
-          style={{ minHeight: 48, justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', padding: '8px 12px', gap: 12, ...(c.asaClass === r.cls ? { borderColor: 'var(--brand)', color: '#fff' } : {}) }}
+          style={{ minHeight: 48, justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', padding: '8px 12px', gap: 12, ...(c.asaClass === r.cls ? { borderColor: 'var(--brand)', color: 'var(--txt)' } : {}) }}
           onClick={() => pick(r.cls)}>
           <b style={{ fontSize: 20, minWidth: 28 }}>{r.roman}</b>
           <span style={{ fontWeight: 400, lineHeight: 1.3 }}><b>{r.text}.</b> <span className="muted">{r.examples}</span></span>
         </button>)}
         <button type="button" className="btn sec" aria-pressed={c.asaEmergency}
-          style={{ minHeight: 48, justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', padding: '8px 12px', gap: 12, ...(c.asaEmergency ? { borderColor: 'var(--orange)', color: '#fff' } : {}) }}
+          style={{ minHeight: 48, justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', padding: '8px 12px', gap: 12, ...(c.asaEmergency ? { borderColor: 'var(--orange)', color: 'var(--txt)' } : {}) }}
           onClick={() => void patchCase(c.id, { asaEmergency: !c.asaEmergency })}>
           <b style={{ fontSize: 20, minWidth: 28 }}>E</b>
           <span style={{ fontWeight: 400, lineHeight: 1.3 }}>{ASA_E_TEXT}{c.asaEmergency ? ' · включено' : ''}</span>
