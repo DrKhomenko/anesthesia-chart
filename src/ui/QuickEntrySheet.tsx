@@ -83,6 +83,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const dictStarted = useRef<string | null>(null);
   const voiceRef = useRef<HTMLTextAreaElement | null>(null);
   const needGas = !gas;
+  const [gasMissing, setGasMissing] = useState(false);
   const field = needGas ? null : (fields[idx] ?? fields[0]);
   const raw = field ? (draft[field.key] ?? '') : '';
   const prevText = field ? formatPrevious(state.previous, field.key) : '';
@@ -113,6 +114,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   };
   const skip = () => setIdx(i => Math.min(fields.length - 1, i + 1));
   const commitWith = (d: Record<string, string>, t: Record<string, FieldTouch>, man: boolean) => {
+    if (!gas) { setGasMissing(true); return; }
     savedRef.current = true; clearQeDraft(draftKey);
     onConfirm(entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t }), at);
   };
@@ -146,6 +148,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   };
   const switchGas = (g: GasId) => {
     setGas(g);
+    setGasMissing(false);
     onGasChange?.(g);
     setIdx(i => {
       const cur = fields[i];
@@ -296,7 +299,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
         </div>
         <div className="qe-head-r">
           <TimePicker label="Время" value={at} onChange={setAt} />
-          <button type="button" className="qe-done" onClick={needGas ? onCancel : commit}>Сохранить</button>
+          <button type="button" className="qe-done" onClick={() => { if (needGas) setGasMissing(true); else commit(); }}>Сохранить</button>
         </div>
       </div>
       {offer && stored && <DraftBar t={stored.t} pending onContinue={continueDraft} onDelete={deleteDraft} />}
@@ -352,6 +355,10 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
           <button type="button" className={gas === 'sevo' ? 'on' : ''} onClick={() => switchGas('sevo')}>Sevo</button>
           <button type="button" className={gas === 'iso' ? 'on' : ''} onClick={() => switchGas('iso')}>Iso</button>
         </div>
+        {needGas && gasMissing && <div role="alert" ref={e => { e?.scrollIntoView?.({ block: 'nearest' }); }}
+          style={{ flex: '1 1 100%', color: 'var(--txt)', fontWeight: 600, borderLeft: '3px solid var(--txt)', paddingLeft: 10 }}>
+          Не сохранено: выберите газ — Sevo или Iso — и снова нажмите «Сохранить».
+        </div>}
       </div>
       {modeField && <div className="qe-mode">
         <span className="muted small">Режим{fromDraft.has('ventMode') && modeTouch !== 'untouched' ? <small className="from-draft mode-from">из черновика</small> : null}</span>

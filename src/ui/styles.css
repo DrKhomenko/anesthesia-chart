@@ -804,3 +804,5 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
   .bar.bar-header>.muted{flex:1 1 100%}
   .bar.bar-header .btn{flex:0 0 auto}
 }
+
+.qe-gas{flex-wrap:wrap}

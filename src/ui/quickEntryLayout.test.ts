@@ -19,7 +19,7 @@ describe('«Новая запись»: клавиатура на iPhone и пр�
     const head = src.slice(src.indexOf('<div className="shtitle">'), src.indexOf('{state.mergeNote'));
     expect(head).toContain('className="qe-done"');
     expect(head).toContain('>Сохранить</button>');
-    expect(head).toContain('needGas ? onCancel : commit');
+    expect(head).toContain('if (needGas) setGasMissing(true); else commit();');
     // единственная зелёная главная кнопка — «Далее»
     expect(src.slice(src.indexOf('<div className="qe-nav">')).match(/btn pri/g)?.length).toBe(1);
   });
