@@ -111,7 +111,7 @@ describe.each(['maintenance', 'recovery'] as const)('сохранение зап
     expect(draft()).toEqual(entered);
     expect((await db.vitals.get(before.id))?.sevoPct).toBe(3);
     expect((await db.cases.get('c-gas'))?.maintenanceGas).toBe('sevo');
-    expect(onSaved.mock.calls[onSaved.mock.calls.length - 1]?.[0]).toBe('saved');
+    expect(onSaved.mock.calls[onSaved.mock.calls.length - 1]?.[0]).toBe('failed');
 
     await act(async () => root.unmount());
     root = createRoot(el);

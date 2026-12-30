@@ -92,7 +92,7 @@ describe('сообщения об ошибках сохранения', () => {
     expect(hr.value).toBe('123');
     expect(await db.vitals.count()).toBe(0);
     expect((await db.cases.get('c-err'))?.stage).toBe('induction');
-    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('saved');
+    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('failed');
     expect(console.error).toHaveBeenCalled();
 
     failing = false;
@@ -125,7 +125,7 @@ describe('сообщения об ошибках сохранения', () => {
     expect(alertText()).not.toMatch(/quota|Error|The /i);
     expect(custom.value).toBe('30');
     expect((await db.caseTimers.toArray()).map(t => [t.id, t.status])).toEqual([['timer-old', 'running']]);
-    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('saved');
+    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('failed');
 
     failing = false;
     await act(async () => button('Запустить', sheet()!).click());
@@ -151,12 +151,32 @@ describe('сообщения об ошибках сохранения', () => {
     expect(f.value).toBe('7');
     expect((await db.examLabLimits.get('lim'))?.low).toBeNull();
     expect((await db.clinicSettings.get('clinic'))?.examLabLimitsApprovedAt).toBeTruthy();
-    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('saved');
+    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('failed');
 
     failing = false;
     await act(async () => { f.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
     await waitFor(() => !alertText().includes('Не сохранено'));
     expect((await db.examLabLimits.get('lim'))?.low).toBe(7);
+  });
+
+  it('после очистки поля старый повтор предела не записывает прежнее значение', async () => {
+    await db.examLabLimits.put({ ...meta(), id: 'lim', species: 'dog', parameter: 'hr', low: null, high: null });
+    await db.clinicSettings.put({ ...meta(), id: 'clinic', examLabLimitsApprovedAt: new Date().toISOString() } as ClinicSettings);
+    await render(createElement(SettingsScreen, { onSaved }));
+    const field = () => [...document.querySelectorAll('table')].find(t => t.previousElementSibling?.textContent === 'Физикальные показатели')?.querySelector<HTMLInputElement>('tbody tr td input') ?? null;
+    await waitFor(() => !!field());
+    const f = field()!;
+    await input(f, '7');
+    failing = true;
+    await act(async () => { f.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await waitFor(() => alertText().includes('Не сохранено'));
+    failing = false;
+    await input(f, '');
+    expect(alertText()).not.toContain('Не сохранено');
+    expect([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Повторить сохранение')).toBe(false);
+    await act(async () => { f.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await tick();
+    expect((await db.examLabLimits.get('lim'))?.low).toBeNull();
   });
 
   it('ошибка сохранения диктовки показывается по-русски, подробности остаются в консоли', async () => {

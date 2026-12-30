@@ -55,7 +55,7 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
       ...(patch.gas && patch.gas !== resolveCaseGas({ maintenanceGas: curr.maintenanceGas, inductionGas: curr.induction?.gas, defaultGas: defaultGasOf(clinic) }) ? { maintenanceGas: patch.gas } : {}),
     }));
     } catch (e) {
-      onSaved('saved');
+      onSaved('failed');
       throw e;
     }
     onSaved('saved');

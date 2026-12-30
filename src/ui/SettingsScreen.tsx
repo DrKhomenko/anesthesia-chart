@@ -20,10 +20,10 @@ const CONC: Record<ConcUnit, string> = { 'mg/ml': 'мг/мл', 'mcg/ml': 'мкг
 const DOSE: Record<DoseUnit, string> = { 'mg/kg': 'мг/кг', 'mcg/kg': 'мкг/кг' };
 const num = (v: string) => { const n = parseNum(v); return v.trim() === '' ? null : Number.isFinite(n) ? n : undefined; };
 
-function NumCell({ value, onSave }: { value: number | null; onSave: (v: number | null) => void }) {
+function NumCell({ value, onSave, onEdit }: { value: number | null; onSave: (v: number | null) => void; onEdit?: () => void }) {
   const [t, setT] = useState(value == null ? '' : fmt(value, 3)); const n = num(t);
   return <input className="tin" inputMode="decimal" value={t} placeholder="не задано" style={n === undefined ? { boxShadow: 'inset 0 0 0 2px #ff453a' } : undefined}
-    onChange={e => setT(e.target.value)} onBlur={() => { if (n !== undefined && n !== value) onSave(n); }} />;
+    onChange={e => { setT(e.target.value); onEdit?.(); }} onBlur={() => { if (n !== undefined && n !== value) onSave(n); }} />;
 }
 
 export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void }) {
@@ -54,6 +54,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   };
   const setTh = (t: ThresholdRec, k: 'low' | 'high', v: number | null) => save(() => saveWithAudit(db.thresholds, 'AlarmThreshold', { ...t, [k]: v, isDefaultFromPaperChart: false }));
   const setW = (w: WeightRuleRec, k: 'minKg' | 'maxKg', v: number | null) => save(() => saveWithAudit(db.weightRules, 'WeightSanityRule', { ...w, [k]: v }));
+  const dropLimErr = (key: string) => setLimErrors(prev => { if (!(key in prev)) return prev; const next = { ...prev }; delete next[key]; return next; });
   const setLim = async (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null): Promise<void> => {
     const key = t.id + ':' + k;
     try {
@@ -65,7 +66,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
       }));
       setLimErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
     } catch (e) {
-      onSaved('saved');
+      onSaved('failed');
       const message = saveErrorText(e);
       setLimErrors(prev => ({ ...prev, [key]: { message, retry: () => setLim(t, k, v) } }));
     }
@@ -176,7 +177,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
       <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>{group === 'physical' ? 'Физикальные показатели' : 'Лабораторные показатели'}</div>
       <table className="t"><thead><tr><th>Показатель</th><th>Собака мин</th><th>Собака макс</th><th>Кошка мин</th><th>Кошка макс</th></tr></thead><tbody>
         {EXAM_LAB_PARAMS.filter(p => p.group === group).map(p => <tr key={p.key}><td className="l">{p.label} <span className="muted small">{p.unit}</span></td>
-          {(['dog', 'cat'] as Species[]).flatMap(s => { const t = getL(s, p.key); return t ? [<td key={s + 'l'}><NumCell value={t.low} onSave={v => setLim(t, 'low', v)} /></td>, <td key={s + 'h'}><NumCell value={t.high} onSave={v => setLim(t, 'high', v)} /></td>] : []; })}
+          {(['dog', 'cat'] as Species[]).flatMap(s => { const t = getL(s, p.key); return t ? [<td key={s + 'l'}><NumCell value={t.low} onEdit={() => dropLimErr(t.id + ':low')} onSave={v => setLim(t, 'low', v)} /></td>, <td key={s + 'h'}><NumCell value={t.high} onEdit={() => dropLimErr(t.id + ':high')} onSave={v => setLim(t, 'high', v)} /></td>] : []; })}
         </tr>)}</tbody></table>
     </div>)}
     <div className="muted small">Пусто = «не настроено»: в шапке карты значение не блокируется, только подписывается. Лимит веса здесь — клинический; отдельно выше задаются рамки для ловли опечаток.</div>

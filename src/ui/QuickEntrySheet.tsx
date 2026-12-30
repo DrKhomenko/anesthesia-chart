@@ -155,7 +155,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
       } catch (e) {
         savedRef.current = false;
         if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
-        const detail = userError(e) + '.';
+        const msg = userError(e); const detail = /[.?!…]$/.test(msg) ? msg : msg + '.';
         if (mounted.current) setGasSaveError('Не сохранено: ' + detail + ' Введённые данные остались в форме. Нажмите «Сохранить», чтобы повторить.');
       } finally {
         checkingGas.current = false;

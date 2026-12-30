@@ -261,7 +261,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     setConfirm(null);
     previewRef.current = null;
     } catch (e) {
-      onSaved('saved');
+      onSaved('failed');
       throw e;
     }
   };
@@ -302,7 +302,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
       ...(['header', 'premed', 'induction'].includes(curr.stage) ? { stage: 'maintenance' as const } : {}),
     }));
     } catch (e) {
-      onSaved('saved');
+      onSaved('failed');
       throw e;
     }
     onSaved('saved');

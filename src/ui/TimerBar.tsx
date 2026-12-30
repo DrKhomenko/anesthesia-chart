@@ -107,7 +107,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
       await saveWithAudit(db.caseTimers, 'CaseTimer', rec, { caseId: c.id });
     });
     } catch (e) {
-      onSaved('saved');
+      onSaved('failed');
       setGiveError(saveErrorText(e));
       return;
     }
@@ -158,7 +158,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
       setGiveError('');
       if (written) onSaved('saved');
     } catch (e) {
-      onSaved('saved');
+      onSaved('failed');
       setGiveError(saveErrorText(e));
     }
   };
