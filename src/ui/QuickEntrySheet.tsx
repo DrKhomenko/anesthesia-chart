@@ -22,6 +22,7 @@ import { Overlay } from './overlay';
 import { DraftBar } from './draftUi';
 import { draftScope } from './domDraft';
 import { clearQeDraft, isQeDraftEmpty, readQeDraft, writeQeDraft, type QeDraftData } from './qeDraft';
+import { errorText } from './errorText';
 
 export interface QuickEntryState {
   at: string;
@@ -50,7 +51,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
   state: QuickEntryState;
   caseId?: string;
   onCancel: () => void;
-  onConfirm: (patch: Partial<VitalFields>, at: string, gasReplacement?: string) => void;
+  onConfirm: (patch: Partial<VitalFields>, at: string, gasReplacement?: string) => void | Promise<void>;
   onGasChange?: (gas: GasChoice) => void;
   dictation?: QuickDictation;
 }) {
@@ -129,24 +130,29 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
     const patch = entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t });
     if (gas === 'none') { delete patch.sevoPct; delete patch.isoPct; }
     const entry = { ...patch, gas };
-    const finish = (confirmed?: string) => {
-      savedRef.current = true; clearQeDraft(draftKey);
-      if (confirmed !== undefined) onConfirm(entry, at, confirmed);
-      else onConfirm(entry, at);
-    };
-    if (!caseId) { finish(); return; }
     checkingGas.current = true;
     setGasSaveError('');
     void (async () => {
       try {
-        // Проверяем время, выбранное врачом в форме, непосредственно перед сохранением.
-        const existing = findTickAtMinute(await db.vitals.where('caseId').equals(caseId).toArray(), at);
-        if (!mounted.current) return;
-        const conflict = gasConflict(existing, entry);
-        if (conflict && !await gasConfirmation.ask(conflict.message)) return;
-        if (mounted.current) finish(conflict?.key);
+        let confirmed: string | undefined;
+        if (caseId) {
+          // Проверяем время, выбранное врачом в форме, непосредственно перед сохранением.
+          const existing = findTickAtMinute(await db.vitals.where('caseId').equals(caseId).toArray(), at);
+          if (!mounted.current) return;
+          const conflict = gasConflict(existing, entry);
+          if (conflict && !await gasConfirmation.ask(conflict.message)) return;
+          if (!mounted.current) return;
+          confirmed = conflict?.key;
+        }
+        if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
+        if (confirmed !== undefined) await onConfirm(entry, at, confirmed);
+        else await onConfirm(entry, at);
+        savedRef.current = true; clearQeDraft(draftKey);
       } catch (e) {
-        if (mounted.current) setGasSaveError('Не сохранено: ' + (e instanceof Error ? e.message : String(e)));
+        savedRef.current = false;
+        if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
+        const detail = errorText(e).replace(/\s*Запись не сохранена\.?$/, '').replace(/\.?$/, '.');
+        if (mounted.current) setGasSaveError('Не сохранено: ' + detail + ' Введённые данные остались в форме. Нажмите «Сохранить», чтобы повторить.');
       } finally {
         checkingGas.current = false;
       }
@@ -413,7 +419,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
         {gas === 'none' && <div role="status" style={{ flex: '1 1 100%', color: 'var(--txt)', fontSize: 16, fontWeight: 600, borderLeft: '3px solid var(--txt)', paddingLeft: 10 }}>
           Выбрано «Без газа»{initialGas === 'none' && !gasChanged ? ' — запомнено с прошлого выбора' : ''}. Если пациент на газе, выберите Sevo или Iso.
         </div>}
-        {gasSaveError && <div role="alert" style={{ flex: '1 1 100%', color: 'var(--txt)' }}>{gasSaveError}</div>}
+        {gasSaveError && <div role="alert" ref={e => { e?.scrollIntoView?.({ block: 'nearest' }); }} style={{ flex: '1 1 100%', color: 'var(--txt)' }}>{gasSaveError}</div>}
         {needGas && gasMissing && <div role="alert" ref={e => { e?.scrollIntoView?.({ block: 'nearest' }); }}
           style={{ flex: '1 1 100%', color: 'var(--txt)', fontWeight: 600, borderLeft: '3px solid var(--txt)', paddingLeft: 10 }}>
           Не сохранено: выберите газ — Sevo, Iso или «Без газа» — и снова нажмите «Сохранить».

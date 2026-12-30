@@ -17,6 +17,7 @@ import { findTickAtMinute } from '../core/vision';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
 import { STAGES, type SaveState } from './App';
 import { Overlay } from './overlay';
+import { errorText } from './errorText';
 
 export const DICTATION_HINT = 'Нажмите «🎙 Говорить» или микрофон на клавиатуре и говорите по ходу: «на столе Барсик, семь лет, поступил на удаление новообразования, ввёл цефтриаксон, дал золетил, интубировал трубкой 6.0, пульс 120»';
 export const DICTATION_PLACEHOLDER = 'на столе Барсик, 7 лет, ввёл цефтриаксон, интубировал трубкой 6.0';
@@ -29,9 +30,22 @@ function stageRu(stage: CaseRec['stage']): string {
 
 /** Открывается кнопкой «🎙 Надиктовать» в верхней панели на любом этапе. */
 export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: () => void; onSaved: (s: SaveState) => void }) {
-  const formulary = useLiveQuery(() => db.drugs.filter(d => !d.deletedAt && d.isActive).toArray(), []) ?? [];
+  const loadedFormulary = useLiveQuery(() => db.drugs.filter(d => !d.deletedAt && d.isActive).toArray(), []);
+  const formulary = useMemo(() => loadedFormulary ?? [], [loadedFormulary]);
   const [step, setStep] = useState<Step>('input');
-  const [text, setText] = useState('');
+  const dictDraftKey = 'anes.dictation.' + c.id;
+  const [storedDict] = useState(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(dictDraftKey) || 'null') as {
+        t: number; text: string; at: string; started: boolean;
+        removed: number[]; accepted: number[]; drafts: Record<number, DrugDraft>;
+        phase: DrugPhase; phaseTouched: boolean;
+      } | null;
+      return d && typeof d.text === 'string' && Date.now() - d.t < 3 * 24 * 3600 * 1000 ? d : null;
+    } catch { return null; }
+  });
+  const [text, setText] = useState(storedDict?.text ?? '');
+  const dictSaved = useRef(false);
   const [interim, setInterim] = useState('');
   const [listening, setListening] = useState(false);
   const [err, setErr] = useState('');
@@ -48,11 +62,39 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
   const gasConfirmation = useGasConfirmation();
   const savingRef = useRef(false);
   const startedAt = useRef<string | null>(null);
-  const [at, setAt] = useState(() => new Date().toISOString());
+  const [at, setAt] = useState(() => storedDict?.started ? storedDict.at : new Date().toISOString());
   const [now, setNow] = useState(() => new Date());
   const labels = useMemo(() => entryFieldOrder({ monitorFieldKeys: null, machineFieldKeys: null, gas: 'both', ventModes: [...DEFAULT_VENT_MODES] }), []);
   const firstDoubt = useRef<HTMLElement | null>(null);
   const stage = stageRu(c.stage);
+  const [dictReady, setDictReady] = useState(!storedDict);
+  const dictSnapshot = () => ({
+    t: Date.now(), text, at, started: !!startedAt.current,
+    removed: [...removed], accepted: [...accepted], drafts, phase, phaseTouched,
+  });
+  const writeDictDraft = () => {
+    if (dictSaved.current) return;
+    try {
+      if (text.trim()) localStorage.setItem(dictDraftKey, JSON.stringify(dictSnapshot()));
+      else localStorage.removeItem(dictDraftKey);
+    } catch { /* форма остаётся открытой */ }
+  };
+  const dictRestored = useRef(false);
+  useEffect(() => {
+    if (!storedDict || !loadedFormulary || dictRestored.current) return;
+    dictRestored.current = true;
+    if (storedDict.started) {
+      startedAt.current = storedDict.at;
+      analyze(storedDict.text);
+      setRemoved(new Set(storedDict.removed));
+      setAccepted(new Set(storedDict.accepted));
+      setDrafts(storedDict.drafts ?? {});
+      setPhase(storedDict.phase);
+      setPhaseTouched(storedDict.phaseTouched);
+    }
+    setDictReady(true);
+  }, [loadedFormulary]); // разобрать восстановленную диктовку после загрузки справочника препаратов
+
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 10_000);
@@ -118,6 +160,10 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
     ...(parsed.rest.trim() ? [{ raw: parsed.rest, bad: false }] : vitalKeys.map(key => ({ raw: valueChunk(parsed.phrase, parsed.values[key]), bad: false }))),
   ].filter(x => x.raw)) : [];
 
+  useEffect(() => {
+    if (dictReady) writeDictDraft();
+  }, [text, at, removed, accepted, drafts, phase, phaseTouched, step, dictReady]);
+
   const save = async () => {
     if (!parsed || !canConfirm || savingRef.current) return;
     savingRef.current = true;
@@ -139,17 +185,22 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
         return;
       }
       onSaved('saving');
+      writeDictDraft();
       try {
         await saveDictation({ c, items: keep, at, phase, vitals, gasReplacement });
       } catch (e) {
-        setErr(e instanceof Error ? e.message : String(e));
+        writeDictDraft();
+        const detail = errorText(e).replace(/\s*Запись не сохранена\.?$/, '').replace(/\.?$/, '.');
+        setErr('Не сохранено: ' + detail + ' Текст диктовки остался в форме.');
         return;
       } finally { onSaved('saved'); }
+      dictSaved.current = true;
+      try { localStorage.removeItem(dictDraftKey); } catch { /* ignore */ }
       onClose();
     } finally { savingRef.current = false; setSaving(false); }
   };
 
-  return <Overlay className="ov center qe-ov" onClick={onClose}>
+  return <Overlay className="ov center qe-ov" onClick={onClose} draft={false}>
     <div className="sheet wide dc-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={`Надиктовать · ${stage}`}>
       <div className="shtitle"><div className="ttl">Надиктовать · {stage}</div><button type="button" className="link dc-close" onClick={onClose}>Закрыть</button></div>
       {step === 'input' && <>
