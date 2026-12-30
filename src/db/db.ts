@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import { trackWrite } from '../ui/unsaved';
+import { noteWriteFailed, noteWriteSaved, trackWrite } from '../ui/unsaved';
 import type { Species, DoseUnit, ConcUnit, VitalParam, ExamLabParam } from '../core/logic';
 import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, attachMapToPatch, fillMapOnVitals } from '../core/logic';
 import type { InfusionSegment } from '../core/infusions';
@@ -351,7 +351,17 @@ const SKIP = new Set(['updatedAt', 'version', 'syncState', 'deviceId']);
 /** Единая точка записи: сохраняет, поднимает version, ставит «ждёт отправки», пишет историю правок по каждому полю. */
 export async function saveWithAudit<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
   if ((opts.database ?? db) !== db) return saveWithAuditNow(table, entityType, next, opts);
-  return trackWrite(entityType + ':' + next.id, () => saveWithAuditNow(table, entityType, next, opts));
+  return trackWrite(entityType + ':' + next.id, async () => {
+    const existed = await table.get(next.id);
+    try {
+      const saved = await saveWithAuditNow(table, entityType, next, opts);
+      noteWriteSaved(entityType, saved as never, opts.caseId);
+      return saved;
+    } catch (e) {
+      noteWriteFailed(entityType, next as never, opts.caseId, !existed);
+      throw e;
+    }
+  });
 }
 
 async function saveWithAuditNow<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {

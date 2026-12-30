@@ -16,7 +16,8 @@ import { TimerBar } from './TimerBar';
 import { installReminderAudioUnlock } from './reminderAudio';
 import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
-import { scanStoredDrafts, useUnsavedNotes, useUnsavedState } from './unsaved';
+import { dropMark, listenUnsavedStorage, scanJournal, scanStoredDrafts, useUnsavedMarks, useUnsavedNotes, useUnsavedState, type UnsavedMark } from './unsaved';
+import { retryUnsavedMark } from './unsavedRetry';
 import { BrandMark } from './brand';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
@@ -60,7 +61,8 @@ export function App() {
   const [, setSave] = useState<SaveState>('saved');
   const save = useUnsavedState();
   const unsavedNote = useUnsavedNotes();
-  useEffect(() => { scanStoredDrafts(); }, []);
+  const marks = useUnsavedMarks();
+  useEffect(() => { scanStoredDrafts(); scanJournal(); return listenUnsavedStorage(); }, []);
   const [dictating, setDictating] = useState(false);
   const online = useOnline(); const now = useClock();
   const sync = useSyncLoop(online);
@@ -87,11 +89,17 @@ export function App() {
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
         : <div style={{ marginLeft: 'auto' }} />}
       {!(route.v === 'case' && !cur) && <div title={unsavedNote || undefined} className={`pill ${save === 'saved' ? 'ok' : 'wait'}`}><i /><span className="pill-full">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете'}</span><span className="pill-short">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено'}</span></div>}
-      {unsavedNote && save !== 'saving' && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}
       <div className="net">{online ? 'Сеть есть' : 'Нет сети'}{sync ? ` · ${sync}` : ''}</div>
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
     </div>
+      {unsavedNote && marks.length === 0 && save !== 'saving' && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}
+      {marks.length > 0 && save !== 'saving' && <div className="note unsaved-marks">{marks.map(m => <div key={m.key} className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span>{m.text}</span>
+        <button type="button" className="btn sm sec" onClick={() => void retryUnsavedMark(m)}>Повторить</button>
+        <button type="button" className="btn sm sec" onClick={() => dropMark(m.key)}>Отбросить</button>
+      </div>)}</div>}
+
     {typeof location !== 'undefined' && isGithubPagesHost(location.hostname) && <div className="work-addr">Рабочий адрес: <a href={ANESTHESIA_CHART_URL + location.hash}>icu.152-234-212-35.sslip.io</a></div>}
     {route.v === 'case' && cur && <TimerBar c={cur} onSaved={setSave} />}
     {route.v === 'case' && cur && <AsaReminder key={cur.id} c={cur} />}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { db, saveWithAudit, type CaseRec } from '../db/db';
 import { runSync } from '../sync/run';
 import { hasTimes } from '../core/icuLink';
-import { beginWrite, endWrite, setDraftUnsaved } from './unsaved';
+import { beginWrite, endWrite, rememberCaseFields, setDraftUnsaved } from './unsaved';
 
 /** Текущий сброс черновика открытой карты — чтобы уйти к списку, не потеряв правку за последние 400 мс. */
 let flusher: (() => Promise<void>) | null = null;
@@ -58,6 +58,7 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   const [c, setC] = useState<CaseRec | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef<CaseRec | null>(null);
+  const dirtyFields = useRef<Record<string, unknown>>({});
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   useEffect(() => { db.cases.get(id).then(r => { if (r) { latest.current = r; setC(r); } }); }, [id]);
@@ -82,13 +83,26 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
     }
     endWrite(token, true);
     latest.current = { ...latest.current, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
-    if (!timer.current) { setDraftUnsaved('case-pending:' + id, false); try { localStorage.removeItem('anes.casepending.' + id); } catch { /* ignore */ } }
+    if (!timer.current) { dirtyFields.current = {}; setDraftUnsaved('case-pending:' + id, false); }
     onSavedRef.current('saved');
     // Связанная с ОРИТ карта: отмеченное время анестезии уходит в лист ОРИТ сразу, не дожидаясь минутного цикла.
     if (saved.icuLink && hasTimes(saved)) void runSync();
   };
   const flushRef = useRef(flush);
   flushRef.current = flush;
+  useEffect(() => {
+    const persist = () => {
+      if (!timer.current || !latest.current) return;
+      rememberCaseFields(id, dirtyFields.current);
+      void flushRef.current();
+    };
+    window.addEventListener('pagehide', persist);
+    window.addEventListener('beforeunload', persist);
+    return () => {
+      window.removeEventListener('pagehide', persist);
+      window.removeEventListener('beforeunload', persist);
+    };
+  }, [id]);
   useEffect(() => {
     const run = () => flushRef.current();
     setCaseFlusher(run);
@@ -101,6 +115,8 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
     if (!latest.current) return;
     latest.current = { ...latest.current, ...patch }; setC(latest.current); onSaved('saving');
     setDraftUnsaved('case-pending:' + id, true, 'Правка карты ещё не записана.');
+    dirtyFields.current = { ...dirtyFields.current, ...(patch as Record<string, unknown>) };
+    rememberCaseFields(id, patch as Record<string, unknown>);
     window.clearTimeout(timer.current); timer.current = window.setTimeout(() => { void flushRef.current(); }, 400);
   };
   const updateRef = useRef(update);

@@ -3,6 +3,22 @@ import type { SaveState } from './App';
 
 /** Общий реестр несохранённого: операции записи и черновики. Успех одной записи не снимает сбой другой. */
 type Op = { state: 'saving' | 'failed'; group: string };
+
+export type UnsavedMark = {
+  key: string;
+  caseId?: string | null;
+  entityType?: string;
+  entityId?: string;
+  field?: string;
+  value?: unknown;
+  text: string;
+  at: number;
+  payload?: unknown;
+  match?: string;
+  create?: boolean;
+};
+const JOURNAL = 'anes.unsaved.';
+const marks = new Map<string, UnsavedMark>();
 const ops = new Map<string, Op>();
 const drafts = new Map<string, string>();
 const listeners = new Set<() => void>();
@@ -25,7 +41,6 @@ export function endWrite(id: string, ok: boolean) {
   const op = ops.get(id);
   if (!op) return;
   if (ok) {
-    // Успех снимает только прежние сбои той же записи, а не чужие.
     for (const [k, v] of ops) if (v.group === op.group && v.state === 'failed') ops.delete(k);
     ops.delete(id);
   } else {
@@ -74,7 +89,7 @@ export function clearWriteFailures(group: string) {
 
 export function unsavedState(): SaveState {
   let saving = false;
-  let failed = drafts.size > 0;
+  let failed = drafts.size > 0 || marks.size > 0;
   for (const op of ops.values()) {
     if (op.state === 'saving') saving = true;
     else failed = true;
@@ -85,7 +100,21 @@ export function unsavedState(): SaveState {
 }
 
 export function unsavedNotes(): string[] {
-  return [...new Set(drafts.values())];
+  return [...new Set([...drafts.values(), ...[...marks.values()].map(m => m.text)])];
+}
+
+let marksSnap: UnsavedMark[] = [];
+let marksSnapVersion = -1;
+export function unsavedMarks(): UnsavedMark[] {
+  if (marksSnapVersion !== version) {
+    marksSnap = [...marks.values()].sort((a, b) => a.at - b.at);
+    marksSnapVersion = version;
+  }
+  return marksSnap;
+}
+
+export function useUnsavedMarks(): UnsavedMark[] {
+  return useSyncExternalStore(subscribe, unsavedMarks, unsavedMarks);
 }
 
 function subscribe(fn: () => void) {
@@ -157,8 +186,122 @@ export function hasUnsavedLimits(): boolean {
   return false;
 }
 
+
+function markKey(key: string) { return JOURNAL + key; }
+
+function readMark(key: string): UnsavedMark | null {
+  try {
+    const raw = localStorage.getItem(markKey(key));
+    if (!raw) return null;
+    return JSON.parse(raw) as UnsavedMark;
+  } catch { return null; }
+}
+
+export function putMark(mark: UnsavedMark) {
+  marks.set(mark.key, mark);
+  try { localStorage.setItem(markKey(mark.key), JSON.stringify(mark)); } catch { noteDraftWriteError(mark.key); }
+  emit();
+}
+
+export function dropMark(key: string) {
+  const had = marks.delete(key);
+  try { localStorage.removeItem(markKey(key)); } catch { /* ignore */ }
+  if (had) emit();
+}
+
+const FIELD_RU: Record<string, string> = {
+  stage: 'этап', tempC: 'температура', patientName: 'кличка', weightKg: 'вес',
+  anesthesiaStartAt: 'начало анестезии', anesthesiaEndAt: 'конец анестезии',
+  surgeryStartAt: 'начало операции', surgeryEndAt: 'конец операции',
+  extubationAt: 'экстубация', recovery: 'пробуждение',
+};
+
+export function rememberCaseFields(caseId: string, patch: Record<string, unknown>) {
+  const at = Date.now();
+  for (const [field, value] of Object.entries(patch)) {
+    if (field === 'savedDraftIds' || field === 'updatedAt' || field === 'version' || field === 'syncState') continue;
+    const label = FIELD_RU[field] ?? field;
+    const shown = value == null ? 'пусто' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    putMark({
+      key: 'case:' + caseId + ':' + field,
+      caseId, entityType: 'Case', entityId: caseId, field, value, at,
+      text: 'Не сохранено: ' + label + ' = ' + shown,
+      payload: { caseId, field, value },
+    });
+  }
+}
+
+function sameValue(a: unknown, b: unknown) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+export function noteCaseSaved(saved: Record<string, unknown> & { id: string }) {
+  for (const m of [...marks.values()]) {
+    if (m.entityType !== 'Case' || m.entityId !== saved.id || !m.field) continue;
+    if (sameValue(saved[m.field], m.value)) dropMark(m.key);
+  }
+  emit();
+}
+
+function drugMatch(row: Record<string, unknown>, caseId?: string | null) {
+  return ['DrugAdmin', caseId ?? row.caseId ?? '', row.drugId ?? '', row.drugNameSnapshot ?? '', row.doseValue ?? '', row.phase ?? ''].join('|');
+}
+
+export function noteWriteFailed(entityType: string, row: Record<string, unknown> & { id: string }, caseId?: string | null, create = false) {
+  const name = String(row.drugNameSnapshot ?? row.name ?? row.title ?? '');
+  const text = entityType === 'DrugAdmin'
+    ? 'Не сохранено: препарат ' + (name || 'без названия') + (row.doseValue ? ', доза ' + row.doseValue : '')
+    : 'Не сохранено: запись ' + entityType + (name ? ' «' + name + '»' : '');
+  putMark({
+    key: 'write:' + entityType + ':' + row.id,
+    caseId: caseId ?? (typeof row.caseId === 'string' ? row.caseId : null),
+    entityType, entityId: row.id, value: row, payload: row, at: Date.now(), text, create,
+    match: entityType === 'DrugAdmin' ? drugMatch(row, caseId) : entityType + ':' + row.id,
+  });
+}
+
+export function noteWriteSaved(entityType: string, row: Record<string, unknown> & { id: string }, caseId?: string | null) {
+  dropMark('write:' + entityType + ':' + row.id);
+  if (entityType === 'Case') noteCaseSaved(row as Record<string, unknown> & { id: string });
+  if (entityType !== 'DrugAdmin') return;
+  const match = drugMatch(row, caseId);
+  for (const m of [...marks.values()]) {
+    if (!m.create || m.entityType !== 'DrugAdmin' || m.match !== match) continue;
+    if (m.entityId === row.id) { dropMark(m.key); continue; }
+    dropMark(m.key);
+    for (const [k, v] of ops) if (v.state === 'failed' && v.group === 'DrugAdmin:' + m.entityId) ops.delete(k);
+  }
+  emit();
+}
+
+export function scanJournal() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(JOURNAL)) continue;
+      const m = readMark(k.slice(JOURNAL.length));
+      if (m?.key) marks.set(m.key, m);
+    }
+    for (const key of [...marks.keys()]) {
+      if (!localStorage.getItem(markKey(key))) marks.delete(key);
+    }
+  } catch { /* ignore */ }
+  emit();
+}
+
+export function listenUnsavedStorage() {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key && !(e.key.startsWith(JOURNAL) || e.key.startsWith(DRAFT_PREFIX) || e.key.startsWith(DICT_PREFIX) || e.key.startsWith(LIMIT_PREFIX) || e.key.startsWith('anes.casepending.'))) return;
+    scanStoredDrafts();
+    scanJournal();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
 export function resetUnsavedForTests() {
   ops.clear();
   drafts.clear();
+  marks.clear();
   emit();
 }

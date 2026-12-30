@@ -813,3 +813,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 .qe-voice-review .dc-actions{flex-wrap:wrap}
 .qe-voice-review .dc-actions .btn{flex:0 0 auto;white-space:nowrap}
 .qe-voice-review .dc-actions [role=alert]{flex:1 1 220px}
+
+.unsaved-note,.unsaved-marks{margin:8px 24px 0;flex:none;width:auto}
+.unsaved-marks .row{margin-top:4px}

@@ -139,6 +139,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
       return;
     }
     const pendingText = voiceText.trim();
+    const voiceNotParsed = !!pendingText && pendingText !== lastParsedVoice.current;
     let pendingKeep = dictKeep;
     let pendingItems = dictItems;
     if (pendingText && pendingText !== lastParsedVoice.current) {
@@ -159,7 +160,20 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
       setDraftUnsaved('qe-block:' + draftKey, true, 'В «+ Запись» есть несохранённые надиктованные препараты и события.');
       return;
     }
-    const patch = entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t });
+    let dNow = d;
+    let tNow = t;
+    let manNow = man;
+    if (voiceNotParsed) {
+      const dict = dictation ? parseDictation(pendingText, { drugs: dictation.drugs }) : null;
+      const result = parseVoiceInput(dict ? dict.rest : pendingText, { allowedKeys: allowedVoiceKeys, ventModes: modeOptions });
+      dNow = { ...d, ...result.values };
+      tNow = { ...t };
+      for (const k of Object.keys(result.values)) tNow[k] = 'edited';
+      if (result.mapManual) manNow = true;
+      else if ('nibpSys' in result.values || 'nibpDia' in result.values) manNow = false;
+      if ('nibpSys' in result.values || 'nibpDia' in result.values || result.mapManual) dNow = syncDraftMap(dNow, manNow);
+    }
+    const patch = entryDraftToPatch(dNow, allFields, { mapManual: manNow, previous: state.previous, touch: tNow });
     if (gas === 'none') { delete patch.sevoPct; delete patch.isoPct; }
     const entry = { ...patch, gas };
     checkingGas.current = true;
@@ -176,13 +190,13 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
           if (!mounted.current) return;
           confirmed = conflict?.key;
         }
-        if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
+        if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: dNow, touch: tNow, mapManual: manNow });
         if (confirmed !== undefined) await onConfirm(entry, at, confirmed, draftId.current);
         else await onConfirm(entry, at, undefined, draftId.current);
         savedRef.current = true; clearQeDraft(draftKey); setDraftUnsaved('qe-block:' + draftKey, false);
       } catch (e) {
         savedRef.current = false;
-        if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
+        if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: dNow, touch: tNow, mapManual: manNow });
         const msg = userError(e); const detail = /[.?!…]$/.test(msg) ? msg : msg + '.';
         if (mounted.current) setGasSaveError('Не сохранено: ' + detail + ' Введённые данные остались в форме. Нажмите «Сохранить», чтобы повторить.');
       } finally {
