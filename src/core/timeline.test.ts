@@ -15,7 +15,7 @@ describe('timeline', () => {
     expect(tl.surgery?.minutes).toBe(40);
     expect(tl.warnings).toEqual([]);
     expect(timelineSummary(tl)).toBe('Анестезия 1 ч 05 мин · Операция 40 мин');
-    expect(timelineCompact(tl)).toEqual(['Анест. 1:05', 'Опер. 0:40']);
+    expect(timelineCompact(tl)).toEqual(['Анестезия 1:05', 'Операция 0:40']);
   });
   it('running span counts to now', () => {
     const s = span(at('10:00'), null, new Date(at('10:30')));

@@ -40,12 +40,11 @@ export type SyncWarningData = ReturnType<typeof useSyncWarning>;
 
 export function SyncWarning({ data, place = '' }: { data: SyncWarningData; place?: string }) {
   if (!data) return null;
-  const offText = 'Синхронизация выключена — карты только на этом iPad';
+  if (data.off) return <div role="status" className={'sync-warning sync-warning-off ' + place}>
+    <span>Синхронизация выключена · не отправлено: {data.count} ·</span>
+    <button type="button" aria-label="Настройки синхронизации" onClick={() => void (async () => { await flushOpenCase(); location.hash = '/settings/sync'; })()}>Настройки</button>
+  </div>;
   return <div role="status" className={`sync-warning ${data.stale ? 'stale' : ''} ${place}`}>
-    {data.off && <>
-      <span>{offText}</span>
-      <button type="button" onClick={() => void (async () => { await flushOpenCase(); location.hash = '/settings/sync'; })()}>Настройки синхронизации</button>
-    </>}
     {data.count > 0 && <span>Не отправлено карт: {data.count}</span>}
   </div>;
 }

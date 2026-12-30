@@ -13,7 +13,7 @@ import { countPending, queueAllForSend, syncOnce } from '../sync/engine';
 import { transport } from '../sync/transport';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const OFF = 'Синхронизация выключена — карты только на этом iPad';
+const OFF = 'Синхронизация выключена · не отправлено:';
 let root: Root | null = null;
 let el: HTMLDivElement;
 const storage = { persist: vi.fn(async () => true), persisted: vi.fn(async () => true) };
@@ -62,7 +62,8 @@ describe('предупреждение о несинхронизированны
   it('при выключенной синхронизации видно в шапке (в списке без повтора) и ведёт в настройки синхронизации', async () => {
     await mount(createElement(App));
     await until(() => header().includes(OFF));
-    expect(header()).toContain(OFF);
+    expect(header()).toContain('Синхронизация выключена · не отправлено: 0');
+    expect(header()).not.toContain('Сеть есть');
     expect(list()).not.toContain(OFF);
     expect(header()).toContain('Сохранено на планшете');
     const action = [...el.querySelectorAll('.top button, .top a')].find(b => b.textContent?.includes(OFF) || b.parentElement?.textContent?.includes(OFF) && b.closest('.sync-warning'));

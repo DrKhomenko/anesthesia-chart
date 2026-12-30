@@ -48,3 +48,18 @@ it('общая шапка без вкладки «Наркоз» и полоса
   expect(el.querySelectorAll('.steps button')).toHaveLength(5);
   expect((await db.cases.get(c.id))?.weightKg).toBe('12,5');
 });
+
+it('список карт показывает инициалы врача последней карты, таймер подписан', async () => {
+  const c = { ...newCase(), id: 'unified-design-2', patientName: 'Тестовый пациент', anesthesiologist: 'Тестовый врач' };
+  await db.cases.put(c);
+  location.hash = '#/';
+  const el = document.createElement('div'); document.body.appendChild(el);
+  root = createRoot(el);
+  await act(async () => root!.render(createElement(App)));
+  for (let i = 0; i < 100 && el.querySelector('.hdr .avatar')?.textContent !== 'ТВ'; i++) await tick();
+  expect(el.querySelector('.hdr .avatar')?.textContent).toBe('ТВ');
+  expect(el.querySelector('.top')?.textContent).not.toContain('Сеть есть');
+  await act(async () => { location.hash = '#/case/unified-design-2/maintenance'; dispatchEvent(new HashChangeEvent('hashchange')); });
+  for (let i = 0; i < 100 && !el.querySelector('button[aria-label="Таймер"]'); i++) await tick();
+  expect(el.querySelector('button[aria-label="Таймер"]')?.textContent).toContain('Таймер');
+});

@@ -312,7 +312,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     setQuick(null);
   };
 
-  return <><div className="main"><div className="g">
+  return <><div className="main main-maint"><div className="g">
     <ReminderBar c={c} ticks={ticks} onAddEntry={openQuickEntry} />
     {banner && <div className="warn">{banner}</div>}
     {busy && <div className="note">Распознаю снимок {busy === 'monitor' ? 'монитора' : 'НДА'}…</div>}
@@ -322,11 +322,11 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
         <thead><tr><th>Время</th>{cols.map(col => <th key={col.key}>{col.label}</th>)}</tr></thead>
         <tbody>{ticks.map(t => { const inBolus = bolusesAt(boluses, t.at); return <tr key={t.id} className={`${t.id === selected?.id ? 'on' : ''} ${inBolus.length ? 'in-bolus' : ''}`} onClick={() => setSelId(t.id)}>
           <td className="l">{inBolus.length > 0 && <i className="bolus-mark" title="болюс" />}{fmtTime(new Date(t.at))}{t.lateEntry && <small className="late-note">{lateEntryText(t)}</small>}</td>
-          {cols.map(col => <td key={col.key}>{col.get(t)}</td>)}
+          {cols.map(col => { const value = col.get(t); return <td key={col.key} className={value === '—' ? 'vempty' : undefined}>{value}</td>; })}
         </tr>; })}</tbody>
       </table></div>
     </VitalsCard>
-    {selected && <section className="card">
+    {selected && <section className="card minute-card">
       <div className="h">Минута
         <TimePicker label="Время" value={selected.at} onChange={iso => {
           onSaved('saving');

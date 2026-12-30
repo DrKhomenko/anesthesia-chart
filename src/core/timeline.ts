@@ -46,11 +46,11 @@ export function timelineSummary(tl: Timeline): string {
   return parts.join(' · ');
 }
 
-/** Компактно для верхней панели: «Анест. 1:15», «Опер. 0:55». */
+/** Для верхней панели: «Анестезия 1:15», «Операция 0:55». */
 export function timelineCompact(tl: Timeline): string[] {
   const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   const out: string[] = [];
-  if (tl.anesthesia) out.push(`Анест. ${hm(tl.anesthesia.minutes)}${tl.anesthesia.running ? '…' : ''}`);
-  if (tl.surgery) out.push(`Опер. ${hm(tl.surgery.minutes)}${tl.surgery.running ? '…' : ''}`);
+  if (tl.anesthesia) out.push(`Анестезия ${hm(tl.anesthesia.minutes)}`);
+  if (tl.surgery) out.push(`Операция ${hm(tl.surgery.minutes)}`);
   return out;
 }

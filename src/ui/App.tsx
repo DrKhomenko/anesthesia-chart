@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, newCase, workingWeight, saveWithAudit, type CaseRec, type Stage } from '../db/db';
+import { db, newCase, initialsFromName, workingWeight, saveWithAudit, type CaseRec, type Stage } from '../db/db';
 import { SPECIES_RU, parseNum, fmt } from '../core/logic';
 import { HeaderScreen } from './HeaderScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -88,8 +88,10 @@ export function App() {
   const sub = route.v === 'case' && cur ? subtitle(cur) : 'Крымский ветеринарный госпиталь';
   if (route.v === 'print') return <><SyncWarning data={syncWarning} place="noprint" /><PrintView id={route.id} /></>;
 
-  const doctor = cur?.anesthesiologist?.trim() || '';
-  const doctorInitials = doctor.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+  const latest = [...caseNames].filter(c => !c.deletedAt && (c.anesthesiologist?.trim() || c.anesthetist?.trim()))
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0];
+  const doctor = cur?.anesthesiologist?.trim() || cur?.anesthetist?.trim() || latest?.anesthesiologist?.trim() || latest?.anesthetist?.trim() || '';
+  const doctorInitials = initialsFromName(doctor);
   const patientWeight = cur ? workingWeight(cur) : null;
   return <div className="app">
     <Header
@@ -98,9 +100,9 @@ export function App() {
       available={['/inpatient']}
       onNavigate={to => { if (to === '/inpatient') void (async () => { await flushOpenCase(); window.location.assign(ICU_CHART_URL); })(); }}
     />
-    <div className={`top ${tlText ? 'has-dur' : ''} ${syncWarning ? 'has-sync-warning' : ''}`}>
+    <div className={`top ${route.v === 'list' ? 'top-plain' : ''} ${tlText ? 'has-dur' : ''} ${syncWarning ? 'has-sync-warning' : ''}`}>
       {route.v !== 'list' && <button type="button" className="btn sm sec to-cards" onClick={() => void goToCaseList()}>Карты</button>}
-      {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => requestTimerStart({ type: 'free' })} aria-label="Таймер">⏱</button>}
+      {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => requestTimerStart({ type: 'free' })} aria-label="Таймер">⏱ Таймер</button>}
       {route.v === 'case' && cur && <button type="button" className="btn sm sec to-cards" onClick={() => setDictating(true)} aria-label="Надиктовать">🎙 Надиктовать</button>}
       <div className="pt">{route.v === 'case' && cur ? <>
         <PatientStrip name={cur.patientName || 'Без клички'} species={SPECIES_RU[cur.species].toLowerCase()}
@@ -113,7 +115,7 @@ export function App() {
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
         : <div style={{ marginLeft: 'auto' }} />}
       {!(route.v === 'case' && !cur) && <div title={unsavedNote || undefined} className={`pill ${save === 'saved' ? 'ok' : 'wait'}`}><i /><span className="pill-full">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете'}</span><span className="pill-short">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено'}</span></div>}
-      <div className="net">{online ? 'Сеть есть' : 'Нет сети'}{sync ? ` · ${sync}` : ''}</div>
+      {sync && <div className="net">{sync}</div>}
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>
       <SyncWarning data={syncWarning} />

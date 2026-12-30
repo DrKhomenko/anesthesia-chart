@@ -36,7 +36,7 @@ export function Header({ active, doctor, sync, onNavigate, available, onSearch, 
     <div className={"sync " + sync} role="status"><span className="dot" /><span>{SYNC_LABEL[sync]}</span></div>
     {extra}
     <div className="hdr-user">
-      <button className="avatar" aria-label="Сотрудник" onClick={() => setMenu(!menu)}>{doctor.initials || "•"}</button>
+      <button className="avatar" aria-label="Сотрудник" onClick={() => setMenu(!menu)}>{doctor.initials || <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>}</button>
       {menu && <div className="card hdr-menu">
         <div className="hdr-name">{doctor.name}</div>{doctor.role && <div className="meta">{doctor.role}</div>}
         {onLogout && <button className="btn sec hdr-logout" onClick={onLogout}>Выйти</button>}

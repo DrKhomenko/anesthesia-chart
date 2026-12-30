@@ -91,19 +91,19 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
   const sinceMin = Math.max(0, Math.floor((now.getTime() - new Date(anchor).getTime()) / 60_000));
   const ended = !active && enabled && (c.anesthesiaEndAt || c.stage === 'closed');
   const text = due ? '⏱ ' + sinceMin + ' мин без записи · внести'
-    : !enabled ? '⏱ Напоминания выключены'
+    : !enabled ? '⏱ Напоминание выключено ·'
     : ended ? '⏱ Напоминания выключены: анестезия окончена'
     : active ? '⏱ Следующая запись через ' + formatCountdown(left)
     : '⏱ Напоминания каждые ' + interval + ' мин';
   return <>
     {flash && <div className="remind-flash" aria-hidden="true" />}
-    <div className={'remind-line' + (due ? ' due' : '')}>
+    <div className={'remind-line' + (due ? ' due' : '') + (!enabled ? ' off' : '')}>
       {due
         ? <button type="button" className="remind-line-main" onClick={add}>{text}</button>
         : <span className="remind-line-main">{text}</span>}
       {active && due && !soundOn && <button type="button" className="remind-line-act" onClick={() => { unlockReminderAudio(); playReminderChime(0); }} aria-label="Включить звук напоминания" title="Включить звук">🔔̸</button>}
       {due && <button type="button" className="remind-line-act" onClick={later}>Позже</button>}
-      <button type="button" className="remind-line-act" onClick={toggle} aria-pressed={enabled} aria-label={enabled ? 'Выключить напоминания' : 'Включить напоминания'}>{enabled ? 'выкл.' : 'вкл.'}</button>
+      <button type="button" className="remind-line-act" onClick={toggle} aria-pressed={enabled} aria-label={enabled ? 'Выключить напоминания' : 'Включить напоминания'}>{enabled ? 'Выключить напоминание' : 'включить'}</button>
     </div>
   </>;
 }
