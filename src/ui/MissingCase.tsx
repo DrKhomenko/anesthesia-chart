@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { db, getLocalSettings } from '../db/db';
 import { migrateSyncSettings, runSync } from '../sync/run';
 import { go } from './App';
+import { storedSyncError } from '../sync/core';
 
 const RETURN_KEY = 'anesth.returnAfterSync';
 /** Запомнить, куда вернуться после входа в синхронизацию (только маршруты карты). */
@@ -33,7 +34,7 @@ export function MissingCaseCard({ id, returnTo }: { id: string; returnTo: string
     if (!alive.current || (await db.cases.get(id))) return; // карта пришла — useLiveQuery сам покажет её
     const s = await getLocalSettings();
     if (!signedIn(s)) { setPhase('login'); return; }
-    setNote(!r ? (s.syncLastError ?? 'Синхронизация не выполнена') : s.syncLastError ? s.syncLastError
+    setNote(!r ? (storedSyncError(s.syncLastError) ?? 'Синхронизация не выполнена') : s.syncLastError ? storedSyncError(s.syncLastError)
       : 'После синхронизации карты здесь всё ещё нет. Возможно, другое устройство ещё не отправило её на сервер.');
     setPhase('absent');
   };

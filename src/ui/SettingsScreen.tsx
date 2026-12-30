@@ -5,6 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, addBreed, addDrugToFormulary, CLINIC_SETTINGS_ID, type Drug, type RouteRu, type ThresholdRec, type WeightRuleRec, type ExamLabLimitRec, type Breed } from '../db/db';
 import { PARAM_RU, PARAMS, parseNum, fmt, EXAM_LAB_PARAMS, type ConcUnit, type DoseUnit, type Species } from '../core/logic';
 import { go, type SaveState } from './App';
+import { saveErrorText } from './errorText';
 import { takeCaseReturn } from './MissingCase';
 import { EquipmentSection } from './EquipmentSection';
 import { RecognitionSection } from './RecognitionSection';
@@ -41,6 +42,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   const minN = num(f.minDose); const maxN = num(f.maxDose);
   const canAdd = f.name.trim() !== '' && concN !== undefined && (concN == null || concN > 0) && minN !== undefined && maxN !== undefined && initialsOk(drugBy);
   const save = async (fn: () => Promise<unknown>) => { onSaved('saving'); await fn(); onSaved('saved'); };
+  const [limErrors, setLimErrors] = useState<Record<string, { message: string; retry: () => Promise<void> }>>({});
   const addDrug = async () => {
     if (!initialsOk(drugBy)) { setDrugErr(INITIALS_REQUIRED); return; }
     onSaved('saving');
@@ -52,11 +54,22 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   };
   const setTh = (t: ThresholdRec, k: 'low' | 'high', v: number | null) => save(() => saveWithAudit(db.thresholds, 'AlarmThreshold', { ...t, [k]: v, isDefaultFromPaperChart: false }));
   const setW = (w: WeightRuleRec, k: 'minKg' | 'maxKg', v: number | null) => save(() => saveWithAudit(db.weightRules, 'WeightSanityRule', { ...w, [k]: v }));
-  const setLim = (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null) => save(() => db.transaction('rw', db.examLabLimits, db.clinicSettings, db.audit, async () => {
-    await saveWithAudit(db.examLabLimits, 'ExamLabLimit', { ...t, [k]: v });
-    const cur = await db.clinicSettings.get(CLINIC_SETTINGS_ID);
-    if (cur?.examLabLimitsApprovedAt) await saveWithAudit(db.clinicSettings, 'ClinicSettings', { ...cur, examLabLimitsApprovedAt: null });
-  }));
+  const setLim = async (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null): Promise<void> => {
+    const key = t.id + ':' + k;
+    try {
+      await save(() => db.transaction('rw', db.examLabLimits, db.clinicSettings, db.audit, async () => {
+        const fresh = await db.examLabLimits.get(t.id);
+        await saveWithAudit(db.examLabLimits, 'ExamLabLimit', { ...(fresh ?? t), [k]: v });
+        const cur = await db.clinicSettings.get(CLINIC_SETTINGS_ID);
+        if (cur?.examLabLimitsApprovedAt) await saveWithAudit(db.clinicSettings, 'ClinicSettings', { ...cur, examLabLimitsApprovedAt: null });
+      }));
+      setLimErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
+    } catch (e) {
+      onSaved('saved');
+      const message = saveErrorText(e);
+      setLimErrors(prev => ({ ...prev, [key]: { message, retry: () => setLim(t, k, v) } }));
+    }
+  };
   const approve = () => save(async () => {
     const name = (by || stamp?.examLabLimitsApprovedBy || '').trim();
     if (!name) return;
@@ -150,6 +163,15 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
         ? <div className="note">Утверждено: {stamp.examLabLimitsApprovedBy} · {new Date(stamp.examLabLimitsApprovedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}. После правки лимитов утверждение нужно повторить.</div>
         : <div className="muted small">Лимиты ещё не утверждены. Поля оставляйте пустыми, пока клиника не назначит свои рамки — приложение значения не подставляет.</div>}
     </div>
+    {Object.entries(limErrors).map(([key, err]) => {
+      const split = key.lastIndexOf(':');
+      const t = limits.find(x => x.id === key.slice(0, split));
+      const label = t ? (EXAM_LAB_PARAMS.find(p => p.key === t.parameter)?.label ?? '') + (t.species === 'dog' ? ', собака' : ', кошка') + (key.slice(split + 1) === 'low' ? ', минимум' : ', максимум') : '';
+      return <div className="note" role="alert" key={key} style={{ marginBottom: 8 }}>
+        Предел анализа не изменён{label ? ' (' + label + ')' : ''}. {err.message}
+        <button type="button" className="btn sm sec" style={{ marginLeft: 8, minHeight: 44 }} onClick={() => void err.retry()}>Повторить сохранение</button>
+      </div>;
+    })}
     {(['physical', 'lab'] as const).map(group => <div key={group} style={{ marginBottom: 16 }}>
       <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>{group === 'physical' ? 'Физикальные показатели' : 'Лабораторные показатели'}</div>
       <table className="t"><thead><tr><th>Показатель</th><th>Собака мин</th><th>Собака макс</th><th>Кошка мин</th><th>Кошка макс</th></tr></thead><tbody>

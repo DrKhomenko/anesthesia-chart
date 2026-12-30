@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { DeviceRec } from '../db/db';
+import { saveErrorText } from './errorText';
 import { fieldsFor, type DeviceType } from '../core/devices';
 import { calcMap, fmt, parseNum } from '../core/logic';
 import { isOutOfRange, type ParsedValue } from '../core/vision';
@@ -34,7 +35,7 @@ function truncateRaw(raw: string, max = 2000): string {
 
 export function ConfirmReading({ state, onCancel, onConfirm }: {
   state: ConfirmState; onCancel: () => void;
-  onConfirm: (values: Record<string, ParsedValue>, at: string) => void;
+  onConfirm: (values: Record<string, ParsedValue>, at: string) => void | Promise<void>;
 }) {
   const fields = useMemo(() => fieldsFor(state.device.type, state.device.fieldKeys), [state.device]);
   const [values, setValues] = useState<Record<string, string>>(() => {
@@ -45,6 +46,7 @@ export function ConfirmReading({ state, onCancel, onConfirm }: {
     return o;
   });
   const [at, setAt] = useState(state.at);
+  const [saveError, setSaveError] = useState('');
   const [seenOpen, setSeenOpen] = useState(false);
   const [mapManual, setMapManual] = useState(() => {
     const m = calcMap(state.values.nibpSys as number | null, state.values.nibpDia as number | null);
@@ -70,7 +72,8 @@ export function ConfirmReading({ state, onCancel, onConfirm }: {
       if (raw === '') { out[f.key] = null; continue; }
       out[f.key] = f.kind === 'number' ? (Number.isFinite(parseNum(raw)) ? parseNum(raw) : raw) : raw;
     }
-    onConfirm(out, at);
+    setSaveError('');
+    Promise.resolve(onConfirm(out, at)).catch(e => setSaveError(saveErrorText(e)));
   };
 
   const title = state.type === 'monitor' ? 'Показания монитора' : 'Показания НДА';
@@ -131,6 +134,7 @@ export function ConfirmReading({ state, onCancel, onConfirm }: {
         </div>}
         <div className="muted small" style={{ marginTop: 10 }}>Проверьте цифры и нажмите «Подтвердить». Без подтверждения в карту ничего не записывается. Sevo и Iso вводятся вручную на экране поддержания.</div>
       </div>
+      {saveError && <div className="note" role="alert">{saveError} Введённые данные остались в форме.</div>}
       <div className="row sheet-actions">
         <button className="btn sec" onClick={onCancel}>Отмена</button>
         <div style={{ flex: 1 }} />

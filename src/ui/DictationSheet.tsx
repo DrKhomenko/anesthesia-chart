@@ -17,7 +17,7 @@ import { findTickAtMinute } from '../core/vision';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
 import { STAGES, type SaveState } from './App';
 import { Overlay } from './overlay';
-import { errorText } from './errorText';
+import { userError } from './errorText';
 
 export const DICTATION_HINT = 'Нажмите «🎙 Говорить» или микрофон на клавиатуре и говорите по ходу: «на столе Барсик, семь лет, поступил на удаление новообразования, ввёл цефтриаксон, дал золетил, интубировал трубкой 6.0, пульс 120»';
 export const DICTATION_PLACEHOLDER = 'на столе Барсик, 7 лет, ввёл цефтриаксон, интубировал трубкой 6.0';
@@ -182,7 +182,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
           }
         }
       } catch (e) {
-        setErr(e instanceof Error ? e.message : String(e));
+        setErr(userError(e) + '.');
         return;
       }
       onSaved('saving');
@@ -191,7 +191,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
         await saveDictation({ c, items: keep, at, phase, vitals, gasReplacement, draftId: dictDraftId.current });
       } catch (e) {
         writeDictDraft();
-        const detail = errorText(e).replace(/\s*Запись не сохранена\.?$/, '').replace(/\.?$/, '.');
+        const detail = userError(e) + '.';
         setErr('Не сохранено: ' + detail + ' Текст диктовки остался в форме.');
         return;
       } finally { onSaved('saved'); }

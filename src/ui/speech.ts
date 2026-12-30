@@ -32,7 +32,9 @@ export function startSpeech(cb: SpeechCallbacks): SpeechHandle | null {
     const err = e?.error as string;
     if (err === 'aborted' || err === 'no-speech') return; // пауза в Safari: перезапустим в onend
     if (FATAL.has(err)) fatal = true;
-    const m = ERR[err]; cb.onError(m === undefined ? `Ошибка распознавания (${err ?? '?'}).` : m);
+    const m = ERR[err];
+    if (m === undefined) console.error('Распознавание речи:', err);
+    cb.onError(m === undefined ? 'Ошибка распознавания речи. Попробуйте ещё раз или введите текст вручную.' : m);
   };
   r.onend = () => {
     if (sessionFinal) { kept = [kept, sessionFinal].filter(Boolean).join(' '); sessionFinal = ''; }

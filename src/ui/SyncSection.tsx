@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { getLocalSettings, type LocalSettings } from '../db/db';
 import { countPending } from '../sync/engine';
 import { isSyncRunning, migrateSyncSettings, onSyncChange, runSync, syncSignIn, syncSignOut } from '../sync/run';
-import { describeSyncError, hostOf, SERVER_LABEL, ruRecords } from '../sync/core';
+import { describeSyncError, storedSyncError, hostOf, SERVER_LABEL, ruRecords } from '../sync/core';
 import { transport } from '../sync/transport';
 import { takeCaseReturn } from './MissingCase';
 import { go } from './App';
@@ -28,10 +28,10 @@ export function syncStatus(s: LocalSettings, running: boolean, online: boolean, 
   if (s.syncNeedsLogin) return { level: 'login', text: loginText, tone: 'amber', reason: loginReason };
   if (running) return { level: 'running', text: 'Идёт синхронизация…', tone: 'blue', reason: null };
   if (!s.syncEnabled) return { level: 'off', text: 'Выключена — карты только на этом устройстве', tone: 'mut', reason: null };
-  if (s.syncLastError) return { level: 'error', text: `Не синхронизировано${wait}`, tone: 'amber', reason: s.syncLastError };
+  if (s.syncLastError) return { level: 'error', text: `Не синхронизировано${wait}`, tone: 'amber', reason: storedSyncError(s.syncLastError) };
   if (!online) return { level: 'wait', text: `Нет сети — отправим, когда появится${wait}`, tone: 'amber', reason: null };
   if (!s.syncLastOkAt) return { level: 'wait', text: `Включена, ещё не синхронизировалось${wait}`, tone: 'amber', reason: null };
-  if (failN > 0) return { level: 'error', text: `Синхронизировано частично${got}${wait} · проблемных: ${failN}`, tone: 'amber', reason: s.syncLastError ?? s.syncLastFailedDetail ?? null };
+  if (failN > 0) return { level: 'error', text: `Синхронизировано частично${got}${wait} · проблемных: ${failN}`, tone: 'amber', reason: storedSyncError(s.syncLastError ?? s.syncLastFailedDetail) };
   return { level: 'ok', text: `Синхронизировано${got}${wait}`, tone: n > 0 ? 'amber' : 'green', reason: null };
 }
 
@@ -73,7 +73,7 @@ export function SyncSection() {
       const back = takeCaseReturn(); if (back) go(back);
       const r = await runSync({ manual: true });
       const cur = await getLocalSettings();
-      setMsg(r ? `Вход выполнен. Отправлено ${r.pushed}, получено с сервера: ${r.received}${r.failed.length ? `, проблемных: ${r.failed.length}` : ''}.` : (cur.syncLastError ?? 'Вход выполнен, но синхронизация не выполнена'));
+      setMsg(r ? `Вход выполнен. Отправлено ${r.pushed}, получено с сервера: ${r.received}${r.failed.length ? `, проблемных: ${r.failed.length}` : ''}.` : (storedSyncError(cur.syncLastError) ?? 'Вход выполнен, но синхронизация не выполнена'));
     } catch (e) { setMsg(`Не удалось войти: ${describeSyncError(e, { provider: 'icu' })}`); }
     finally { setBusy(false); }
   };
@@ -83,7 +83,7 @@ export function SyncSection() {
     const cur = await getLocalSettings();
     setMsg(r
       ? `Отправлено ${r.pushed}, получено с сервера: ${r.received} (новых на устройстве: ${r.pulled})${r.conflicts ? `, конфликтов ${r.conflicts} (старые версии в истории правок)` : ''}${r.failed.length ? `, проблемных: ${r.failed.length}` : ''}`
-      : (cur.syncLastError ?? 'Синхронизация не выполнена'));
+      : (storedSyncError(cur.syncLastError) ?? 'Синхронизация не выполнена'));
     setBusy(false);
   };
 
@@ -93,7 +93,6 @@ export function SyncSection() {
     <div className="note" role="status" style={{ borderLeft: `4px solid ${COLORS[st.tone]}`, color: '#fff' }}><b>{st.text}</b></div>
     {st.reason && <div className="note sync-reason" style={{ marginTop: 6, borderLeft: `4px solid ${COLORS[st.tone]}` }}>
       <div style={{ color: '#fff' }}>{st.reason}</div>
-      {s.syncLastErrorTech && <div className="small sync-tech" style={{ marginTop: 4, wordBreak: 'break-word' }}>{s.syncLastErrorTech}</div>}
     </div>}
     <div className="muted small" style={{ margin: '6px 0 10px' }}>
       {s.syncLastOkAt ? `Последняя успешная: ${fmt(s.syncLastOkAt)}${s.syncLastPushed != null ? ` (отправлено ${s.syncLastPushed})` : ''}` : 'Успешной синхронизации ещё не было'}

@@ -12,7 +12,7 @@ import { holdWakeLock, playReminderChime, unlockReminderAudio } from './reminder
 import { onTimerStartRequest, type TimerStartRequest } from './timerStart';
 import type { SaveState } from './App';
 import { Overlay } from './overlay';
-import { errorText } from './errorText';
+import { saveErrorText } from './errorText';
 
 export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) => void }) {
   const rows = useLiveQuery(async () => liveTimers(await db.caseTimers.where('caseId').equals(c.id).toArray()), [c.id]) ?? [];
@@ -94,6 +94,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
     if (!interval) return;
     const iso = now();
     onSaved('saving');
+    try {
     await db.transaction('rw', db.caseTimers, db.audit, async () => {
       const existing = liveTimers(await db.caseTimers.where('caseId').equals(c.id).toArray())
         .filter(t => t.kind === 'repeat' && t.drugId === admin.drugId);
@@ -105,6 +106,12 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
       };
       await saveWithAudit(db.caseTimers, 'CaseTimer', rec, { caseId: c.id });
     });
+    } catch (e) {
+      onSaved('saved');
+      setGiveError(saveErrorText(e));
+      return;
+    }
+    setGiveError('');
     onSaved('saved');
     setDraft(null);
   };
@@ -152,14 +159,14 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
       if (written) onSaved('saved');
     } catch (e) {
       onSaved('saved');
-      setGiveError('Не сохранено: ' + errorText(e).replace(/\.?$/, '.') + ' Попробуйте ещё раз.');
+      setGiveError(saveErrorText(e));
     }
   };
 
   const plus5 = (t: CaseTimer) => { unlockReminderAudio(); void persist(snoozeTimer(t, now(), 5)); };
   const stop = (t: CaseTimer) => { unlockReminderAudio(); void persist(stopTimer(t, now())); };
 
-  if (rows.length === 0 && !draft && !flash) return null;
+  if (rows.length === 0 && !draft && !flash && !giveError) return null;
 
   return <>
     {flash && <div className="remind-flash" aria-hidden="true" />}
@@ -188,15 +195,15 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
         <button type="button" className="btn sm sec" onClick={() => stop(t)}>Остановить</button>
       </div>
     </div>)}
-    {giveError && <div className="note" role="alert">{giveError}</div>}
-    {draft && <TimerSheet req={draft} onCancel={() => setDraft(null)}
+    {giveError && !draft && <div className="note" role="alert">{giveError}</div>}
+    {draft && <TimerSheet req={draft} error={giveError} onCancel={() => { setDraft(null); setGiveError(''); }}
       onRepeat={(admin, min) => void startRepeat(admin, min)}
       onOnce={(title, min, extra) => void startOnce(title, min, extra)} />}
   </>;
 }
 
-function TimerSheet({ req, onCancel, onRepeat, onOnce }: {
-  req: TimerStartRequest;
+function TimerSheet({ req, error, onCancel, onRepeat, onOnce }: {
+  req: TimerStartRequest; error?: string;
   onCancel: () => void;
   onRepeat: (admin: DrugAdmin, min: number) => void;
   onOnce: (title: string, min: number, extra?: Partial<CaseTimer>) => void;
@@ -238,6 +245,7 @@ function TimerSheet({ req, onCancel, onRepeat, onOnce }: {
           </div>
         </div>
       </div>
+      {error && <div className="note" role="alert">{error}</div>}
       {req.type === 'repeat' && <div className="muted small" style={{ marginTop: 8 }}>Когда сработает, «Ввёл» запишет ту же дозу и путь и запустит таймер снова.</div>}
       <div className="row sheet-actions">
         <button type="button" className="btn sec" onClick={onCancel}>Отмена</button>

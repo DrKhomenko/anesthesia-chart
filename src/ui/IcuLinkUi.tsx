@@ -1,5 +1,6 @@
 // Связь с листом ОРИТ в наркозной карте: экран «Из ОРИТ» (подтверждение перед созданием карты), запросы из ОРИТ в списке карт, строка состояния связи в шапке карты.
 import { useEffect, useState } from 'react';
+import { userError } from './errorText';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getLocalSettings, type CaseRec } from '../db/db';
 import { caseByLink, createCaseFromIcu } from '../db/icuCase';
@@ -29,7 +30,7 @@ export function IcuImportScreen() {
   const [err, setErr] = useState('');
   if (!imp) return <div className="main"><section className="card"><div className="h">Из ОРИТ</div><p>Ссылка неполная или повреждена — карта не создана. Откройте её из листа ОРИТ ещё раз.</p>
     <div className="icu-actions"><button className="btn sec" onClick={() => go('/')}>К списку карт</button></div></section></div>;
-  const create = async () => { try { const r = await createCaseFromIcu(imp); go(`/case/${r.id}/header`); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } };
+  const create = async () => { try { const r = await createCaseFromIcu(imp); go(`/case/${r.id}/header`); } catch (e) { setErr('Не удалось создать карту: ' + userError(e) + '.'); } };
   return <div className="main"><section className="card">
     <div className="h">Из листа ОРИТ<span className="r">лист за {imp.dayDate.split('-').reverse().join('.')}</span></div>
     <div className="muted small">Это данные пациента из листа ОРИТ. Данных владельца здесь нет; чего нет в листе — в карте останется пустым.</div>

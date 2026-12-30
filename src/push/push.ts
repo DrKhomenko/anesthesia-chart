@@ -62,7 +62,7 @@ export async function fetchPushKey(url: string, token: string, f: typeof fetch =
   catch { return { kind: 'error', message: 'Нет связи с сервером' }; }
   if (res.status === 404 || res.status === 405 || res.status === 501) return { kind: 'old-server' };
   if (res.status === 401 || res.status === 403) return { kind: 'auth' };
-  if (!res.ok) return { kind: 'error', message: `Сервер ответил ${res.status}` };
+  if (!res.ok) { console.error('Уведомления:', res.status); return { kind: 'error', message: 'Сервер не ответил на запрос уведомлений. Попробуйте ещё раз.' }; }
   try {
     const b = await res.json();
     if (typeof b?.publicKey !== 'string' || !b.publicKey) return { kind: 'old-server' };

@@ -88,7 +88,7 @@ async function flushToIcu(url: string): Promise<void> {
     if ((await pendingIcu()).length === 0) { icuErr = null; return; }
     await flushIcuLinks(realOps(url, session!.accessToken));
     icuErr = null;
-  } catch (e) { icuErr = explainSyncError(e, { online: navigator.onLine, provider: 'icu' }).message; }
+  } catch (e) { console.error('Синхронизация:', e); icuErr = explainSyncError(e, { online: navigator.onLine, provider: 'icu' }).message; }
   emit();
 }
 /** Запросы «Анестезия» из ОРИТ (последние 36 ч). null — синхронизация не настроена или нет сети. */
@@ -103,8 +103,8 @@ export interface RunSyncOpts { manual?: boolean }
 
 function partialNote(r: SyncResult): string | null {
   if (!r.failed.length) return null;
-  const sample = r.failed.slice(0, 3).map(f => `${f.key}: ${f.error}`).join('; ');
-  return `Не удалось обработать ${ruRecords(r.failed.length)} (${r.failed[0].step === 'apply' ? 'применение' : 'отправка'}). ${sample}`;
+  console.error('Синхронизация:', r.failed);
+  return `Не удалось обработать ${ruRecords(r.failed.length)} (${r.failed[0].step === 'apply' ? 'применение' : 'отправка'}). Попробуйте синхронизировать ещё раз.`;
 }
 
 /** Один проход синхронизации, если она включена и есть вход. Ошибки не ломают работу карты — пишутся в статус с шагом и HTTP-кодом. */
@@ -134,6 +134,7 @@ export function runSync(opts: RunSyncOpts = {}): Promise<SyncResult | null> {
       return r;
     } catch (e) {
       session = null;
+      console.error('Синхронизация:', e);
       const x = explainSyncError(e, { online: navigator.onLine, provider: 'icu' });
       await updateLocalSettings({ syncLastError: x.message, syncLastErrorTech: x.tech, ...(needsRelogin(e) ? { syncNeedsLogin: true } : {}) });
       return null;

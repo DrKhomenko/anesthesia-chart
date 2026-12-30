@@ -301,6 +301,14 @@ export function shortCloudError(error: string): string {
   return out.slice(0, 3).join(' / ') || 'нет ответа';
 }
 
+export const cloudErrorText = (error: string): string => {
+  console.error(error);
+  const short = shortCloudError(error)
+    .replace(/модель ответила не JSON/g, 'сервис прислал непонятный ответ')
+    .replace(/OpenRouter/g, 'сервиса распознавания');
+  return /[А-Яа-яЁё]/.test(short) && !/[A-Za-z]/.test(short) ? short : 'сервис распознавания не ответил';
+};
+
 /** Текст ответа из chat/completions: строка или массив частей. */
 export function extractMessageContent(data: unknown): string {
   const root = data && typeof data === 'object' ? data as Record<string, unknown> : null;

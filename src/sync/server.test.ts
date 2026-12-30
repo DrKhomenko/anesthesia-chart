@@ -257,7 +257,7 @@ describe('сервер клиники: клиент и вход', () => {
     handler = (url) => url.endsWith('/auth/refresh') ? reply(200, { access_token: 'A', refresh_token: 'R2', expires_in: 3600 }) : reply(503, { message: 'upstream down' });
     expect(await runSync({ manual: true })).toBeNull();
     const st = await getLocalSettings();
-    expect(st.syncLastError).toMatch(/Сервер временно не отвечает на шаге «отправка».*HTTP 503/);
+    expect(st.syncLastError).toBe('Сервер временно не отвечает на шаге «отправка».');
     expect(st.syncLastErrorTech).toMatch(/шаг: отправка · HTTP 503/);
     expect(st.syncRefreshToken).toBe('R2');
     await syncSignOut();

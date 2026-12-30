@@ -3,8 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { CLINIC_SETTINGS_ID, clinicVentModes, db, defaultGasOf, getLocalSettings, saveWithAudit, upsertVitalTick, uuid, lateEntryText, valuesToTickPatch, type DeviceRec, type LocalSettings, type VitalTick } from '../db/db';
 import { fmt, fmtTime, parseNum } from '../core/logic';
 import { emptyValues, resolveTickTime, type ParsedValue } from '../core/vision';
-import { cloudNotReadyReason, downscaleImage, makeThumbnail, shortCloudError, shouldFallbackToDevice, prepareCloudImage, recognitionProviderOf, recognizeWithFallback, warpPhoto } from './visionClient';
-import { errorText } from './errorText';
+import { cloudNotReadyReason, downscaleImage, makeThumbnail, cloudErrorText, shouldFallbackToDevice, prepareCloudImage, recognitionProviderOf, recognizeWithFallback, warpPhoto } from './visionClient';
+import { userError } from './errorText';
 import { ScreenAlign } from './ScreenAlign';
 import type { Quad } from '../core/geom';
 import type { OcrReason } from '../core/ocr';
@@ -128,7 +128,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
       previewRef.current = dataUrl;
       setAlign({ type, device, dataUrl });
     } catch (e) {
-      setBanner(`открытие снимка: ${errorText(e)}`);
+      setBanner(`Не удалось открыть снимок: ${userError(e)}`);
     }
   };
 
@@ -149,8 +149,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
       previewUrl = warped.dataUrl;
       warpedPix = warped.pix;
     } catch (e) {
-      const reason = errorText(e);
-      const tagged = reason.startsWith('выравнивание:') ? reason : `выравнивание: ${reason}`;
+      const tagged = 'выравнивание: ' + userError(e);
       const merge = mergeNow(null);
       setConfirm({
         type, device, values: empty, at: merge.at.toISOString(), previewUrl: dataUrl,
@@ -213,12 +212,12 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
             type, device, values: local.values, at: merge.at.toISOString(), previewUrl,
             sentImageUrl: cloudUrl, rawAnswer: res.raw ?? null, modelUsed: res.modelUsed ?? settings.recognitionModel,
             flags: local.flags as Record<string, OcrReason>,
-            notice: `Облако не сработало (${shortCloudError(res.error)}). Показаны результаты распознавания на устройстве — проверьте их.${localNote}`,
+            notice: `Облако не сработало (${cloudErrorText(res.error)}). Показаны результаты распознавания на устройстве — проверьте их.${localNote}`,
             mergeNote: merge.existing ? `На ${fmtTime(merge.at)} уже есть запись — значения дополнят её.` : (merge.usedDeviceTime ? 'Время взято с часов прибора.' : null),
           });
           return;
         } catch (localErr) {
-          openEmpty(`облако: ${shortCloudError(res.error)}; на устройстве: ${errorText(localErr)}`);
+          openEmpty(`облако: ${cloudErrorText(res.error)}; на устройстве: ${userError(localErr)}`);
           return;
         }
       }
@@ -226,11 +225,11 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
       setConfirm({
         type, device, values: res.reading.values, at: merge.at.toISOString(), previewUrl,
         sentImageUrl: cloudUrl, rawAnswer: res.raw ?? null, modelUsed: res.modelUsed ?? settings.recognitionModel,
-        notice: res.ok ? (res.modelUsed && res.modelUsed !== settings.recognitionModel ? `Распознала запасная модель ${res.modelUsed}.` : null) : `${res.error}. Проверьте и введите вручную.`,
+        notice: res.ok ? (res.modelUsed && res.modelUsed !== settings.recognitionModel ? `Распознала запасная модель ${res.modelUsed}.` : null) : `${cloudErrorText(res.error)}. Проверьте и введите вручную.`,
         mergeNote: merge.existing ? `На ${fmtTime(merge.at)} уже есть запись — значения дополнят её.` : (merge.usedDeviceTime ? 'Время взято с часов прибора.' : null),
       });
     } catch (e) {
-      openEmpty(errorText(e));
+      openEmpty(userError(e));
     } finally {
       setBusy(null);
     }
@@ -238,6 +237,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
 
   const confirmSave = async (values: Record<string, ParsedValue>, at: string) => {
     if (!confirm) return;
+    try {
     onSaved('saving');
     const patch = valuesToTickPatch(values, confirm.type);
     if (confirm.type === 'monitor') patch.sourceMonitorId = confirm.device.id;
@@ -260,6 +260,10 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     setSelId(saved.id);
     setConfirm(null);
     previewRef.current = null;
+    } catch (e) {
+      onSaved('saved');
+      throw e;
+    }
   };
 
   const patchTick = (p: Partial<VitalTick>) => {
@@ -384,7 +388,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
   <input ref={fileNda} type="file" accept="image/*" capture="environment" hidden
     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile('machine', f); }} />
   {align && <ScreenAlign src={align.dataUrl} initialQuad={align.initialQuad} onCancel={() => setAlign(null)} onConfirm={q => void afterAlign(q)} />}
-  {confirm && <ConfirmReading state={confirm} onCancel={() => setConfirm(null)} onConfirm={(v, at) => void confirmSave(v, at)} />}
+  {confirm && <ConfirmReading state={confirm} onCancel={() => setConfirm(null)} onConfirm={(v, at) => confirmSave(v, at)} />}
   {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)}
     dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at, draftId) => {
       onSaved('saving');

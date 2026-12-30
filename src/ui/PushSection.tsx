@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { userError } from './errorText';
 import { deviceId, getLocalSettings } from '../db/db';
 import { normalizeReminderInterval } from '../core/reminder';
 import { syncAuthForPush } from '../sync/run';
@@ -67,7 +68,7 @@ export function PushSection() {
       if (err) { setNote(err); return; }
       setPushFlag(true); setOn(true); setNote('Уведомления включены на этом устройстве');
     } catch (e) {
-      setNote('Не удалось включить уведомления: ' + (e instanceof Error ? e.message : String(e)));
+      setNote('Не удалось включить уведомления: ' + userError(e) + '.');
     } finally { setBusy(false); }
   };
 

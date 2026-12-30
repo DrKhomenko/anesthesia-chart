@@ -4,7 +4,7 @@ import {
   ALL_KNOWN_VISION_MODELS, OPENROUTER_BASE_URL, OPENROUTER_CREDITS_URL, OPENROUTER_DEFAULT_MODEL,
   OPENROUTER_FREE_VISION_MODELS, OPENROUTER_KEYS_URL, OPENROUTER_PAID_FALLBACK_MODELS,
   OPENROUTER_PAID_VISION_MODELS, applyOpenRouterFreePreset, applyOpenRouterPaidPreset,
-  isOpenRouterUrl, parseModelList, probeRecognition,
+  cloudErrorText, isOpenRouterUrl, parseModelList, probeRecognition,
 } from './visionClient';
 
 const CUSTOM_MODEL = '__custom__';
@@ -120,7 +120,7 @@ export function RecognitionSection({ onSaved }: { onSaved: (fn: () => Promise<un
     const res = await probeRecognition({
       baseUrl: settings.recognitionBaseUrl, model: settings.recognitionModel, apiKey: settings.recognitionApiKey,
     });
-    setProbe({ busy: false, text: res.ok ? res.detail : res.error, ok: res.ok });
+    setProbe({ busy: false, text: res.ok ? res.detail : cloudErrorText(res.error), ok: res.ok });
   };
 
   return <section className="card" style={{ marginTop: 16 }} data-section="recognition">

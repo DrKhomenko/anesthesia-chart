@@ -140,28 +140,46 @@ export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: S
   const at = `на шаге «${STEP_RU[step]}»`;
   const intact = 'Данные сохранены на устройстве и уйдут при следующей синхронизации.';
   if (e instanceof SyncHttpError) {
-    const raw = `${e.message}${e.status ? ` (HTTP ${e.status})` : ''}`;
     let message: string;
-    if (/invalid login|invalid_credentials/i.test(e.message) || e.code === 'invalid_credentials') message = `Неверная почта или пароль ${at}. ${raw}`;
-    else if (needsRelogin(e)) message = `Вход устарел — войдите заново. ${raw}`;
-    else if (e.status === 401 || e.status === 403) message = `Нет доступа ${at} (вход не принят сервером или запрещено правилами доступа). ${raw}`;
-    else if (e.status === 429) message = `${e.message} (HTTP 429)`;
-    else if (e.status === 404 || e.status === 405) message = `Сервер клиники не нашёл нужный адрес ${at} — проверьте адрес сервера в Настройках или обновление сервиса. ${raw}`;
-    else if (e.status >= 500) message = `Сервер временно не отвечает ${at}. ${raw}`;
-    else message = `Ошибка сервера ${at}. ${raw}`;
+    if (/invalid login|invalid_credentials/i.test(e.message) || e.code === 'invalid_credentials') message = `Неверная почта или пароль ${at}.`;
+    else if (needsRelogin(e)) message = `Вход устарел — войдите заново.`;
+    else if (e.status === 401 || e.status === 403) message = `Нет доступа ${at} (вход не принят сервером или запрещено правилами доступа).`;
+    else if (e.status === 429) message = 'Слишком много запросов к серверу — попробуйте позже.';
+    else if (e.status === 404 || e.status === 405) message = `Сервер клиники не нашёл нужный адрес ${at} — проверьте адрес сервера в Настройках или обновление сервиса.`;
+    else if (e.status >= 500) message = `Сервер временно не отвечает ${at}.`;
+    else message = `Ошибка сервера ${at}.`;
     return { message, tech, network: false, step };
   }
   if (isNetworkError(e)) {
     if (!online) return { message: `Нет связи с сервером ${at} — проверьте интернет. ${intact}`, tech, network: true, step };
     return { message: `Не удалось обратиться к серверу ${at}. Интернет на устройстве есть — возможна блокировка запроса сетью или браузером. ${intact}`, tech, network: true, step };
   }
-  const msg = e instanceof Error ? e.message : String(e);
-  return { message: `Сбой в программе ${at}: ${e instanceof Error ? e.name : 'Error'}: ${msg}. Данные на устройстве целы.`, tech, network: false, step };
+  const msg = e instanceof Error ? e.name + ': ' + e.message : String(e);
+  const reason = /quota/i.test(msg) ? ' На устройстве недостаточно места для хранения данных.' : ' Попробуйте ещё раз.';
+  return { message: 'Сбой в программе ' + at + '.' + reason + ' Данные на устройстве целы.', tech, network: false, step };
 }
 export function describeSyncError(e: unknown, opts?: { online?: boolean; step?: SyncStep; provider?: Provider }): string {
   const x = explainSyncError(e, opts);
-  return `${x.message} ${x.tech}`.trim();
+  console.error('Синхронизация:', e);
+  return x.message;
 }
+
+/** Сообщения, сохранённые предыдущими версиями приложения, тоже показываем без технических подробностей. */
+export function storedSyncError(text: string | null | undefined): string | null {
+  if (!text) return null;
+  if (text === 'Адрес сервера должен начинаться с https://' || !/[A-Za-z]/.test(text)) return text;
+  if (/^(Неверная почта|Вход устарел|Нет доступа|Сервер клиники не нашёл|Сервер временно|Ошибка сервера)/.test(text)) {
+    const end = text.indexOf('.');
+    if (end >= 0) return text.slice(0, end + 1);
+  }
+  if (text.startsWith('Сбой в программе')) return 'Сбой синхронизации. Попробуйте ещё раз. Данные на устройстве целы.';
+  if (text.startsWith('Не удалось обработать')) {
+    const part = text.match(/^Не удалось обработать.*?\)\./);
+    if (part) return part[0] + ' Попробуйте синхронизировать ещё раз.';
+  }
+  return 'Не удалось выполнить синхронизацию. Попробуйте ещё раз.';
+}
+
 /** Ошибка, после которой нужен новый вход (токен недействителен). */
 export function needsRelogin(e: unknown): boolean {
   return e instanceof SyncHttpError && (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found' || e.code === 'invalid_token' || (e.status === 400 && /refresh/i.test(e.message)));

@@ -22,7 +22,7 @@ import { Overlay } from './overlay';
 import { DraftBar } from './draftUi';
 import { draftScope } from './domDraft';
 import { clearQeDraft, isQeDraftEmpty, readQeDraft, writeQeDraft, type QeDraftData } from './qeDraft';
-import { errorText } from './errorText';
+import { userError } from './errorText';
 
 export interface QuickEntryState {
   at: string;
@@ -155,7 +155,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
       } catch (e) {
         savedRef.current = false;
         if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
-        const detail = errorText(e).replace(/\s*Запись не сохранена\.?$/, '').replace(/\.?$/, '.');
+        const detail = userError(e) + '.';
         if (mounted.current) setGasSaveError('Не сохранено: ' + detail + ' Введённые данные остались в форме. Нажмите «Сохранить», чтобы повторить.');
       } finally {
         checkingGas.current = false;
@@ -292,7 +292,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
       if (!offerRef.current) writeQeDraft(draftKey, snap());
       await dictation.save(dictKeep, dictPhase, dictAt, dictDraftId.current);
     } catch (e) {
-      setDictSaveError('Не сохранено: ' + errorText(e).replace(/\.?$/, '.') + ' Диктовка осталась в форме. Попробуйте ещё раз.');
+      setDictSaveError('Не сохранено: ' + userError(e).replace(/\.?$/, '.') + ' Диктовка осталась в форме. Попробуйте ещё раз.');
       return;
     } finally { dictSavingRef.current = false; setDictSaving(false); }
     dictDraftId.current = uuid();
