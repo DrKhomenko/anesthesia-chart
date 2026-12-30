@@ -512,11 +512,12 @@ export function derivedAdmin(a: DrugAdmin): DrugAdmin {
 }
 
 export function adminDose(a: DrugAdmin): string {
-  const manual = a.manualOverride && !a.pendingWeight && a.volumeBasis !== 'unconfirmed' && a.volumeMl != null;
+  const manual = a.manualOverride && !a.pendingWeight && a.volumeBasis !== 'unconfirmed';
   if (a.volumeBasis !== 'actual' && !manual) return a.doseValue;
   const d = derivedAdmin(a);
   const w = parseNum(a.weightKgUsed);
-  if (d.totalMg == null || !(w > 0)) return a.volumeBasis === 'actual' ? '' : a.doseValue;
+  if (d.totalMg == null || !Number.isFinite(d.totalMg)) return '';
+  if (!(w > 0)) return a.volumeBasis === 'actual' ? '' : a.doseValue;
   return fmt(d.totalMg / w * (a.doseUnit === 'mcg/kg' ? 1000 : 1), 3);
 }
 
