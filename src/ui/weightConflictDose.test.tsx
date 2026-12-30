@@ -95,8 +95,8 @@ for (const choice of [
     const rows = await db.drugAdmins.toArray();
     expect(rows.length).toBe(4);
     for (const r of rows) {
-      expect([30, 60]).not.toContain(r.totalMg);
-      expect([15, 30]).not.toContain(r.volumeMl);
+      if (r.id === 'initial') { expect(r).toMatchObject({ totalMg: 84, volumeMl: 42, weightKgUsed: '28' }); continue; }
+      expect(r).toMatchObject({ totalMg: null, volumeMl: null, pendingWeight: true });
     }
     await tick();
     expect(el.querySelector('.formula')).toBeNull();
@@ -109,12 +109,15 @@ for (const choice of [
     const printedRows = [...el.querySelectorAll('tr')];
     const drugRows = printedRows.filter(tr => tr.textContent?.includes('Вымышленный препарат'));
     expect(drugRows.length).toBe(5); // четыре введения и итог
-    for (const tr of drugRows) {
-      expect(tr.textContent).toContain('вес не выбран');
+    const printed = drugRows.map(tr => {
       const cells = [...tr.querySelectorAll('td')].map(td => td.textContent);
-      const values = tr.querySelectorAll('td').length === 4 ? cells.slice(2) : cells.slice(4, 6);
-      expect(values).toEqual(['вес не выбран', 'вес не выбран']);
-    }
+      return tr.querySelectorAll('td').length === 4 ? cells.slice(2) : cells.slice(4, 6);
+    });
+    expect(printed).toEqual(expect.arrayContaining([
+      ['42', '84'],
+      ['вес не выбран', 'вес не выбран'], ['вес не выбран', 'вес не выбран'], ['вес не выбран', 'вес не выбран'],
+      ['вес не выбран', 'вес не выбран'],
+    ]));
     expect(el.querySelector('.kv')?.textContent).toContain('Вес: вес не выбран');
     const regional = printedRows.find(tr => tr.textContent?.includes('Тестовая блокада'));
     expect(regional?.textContent).toContain('вес не выбран');
@@ -142,7 +145,10 @@ for (const choice of [
       expect(exported.tables.cases[0].weightKg).toBeNull();
       expect(exported.tables.cases[0].weightConflict).toMatchObject({ status: 'вес не выбран', local: '20', server: '10' });
       expect(exported.tables.drugAdmins.length).toBe(4);
-      for (const a of exported.tables.drugAdmins) expect(a).toMatchObject({ totalMg: null, volumeMl: null, weightKgUsed: '' });
+      for (const a of exported.tables.drugAdmins) {
+        if (a.id === 'initial') expect(a).toMatchObject({ totalMg: 84, volumeMl: 42, weightKgUsed: '28' });
+        else expect(a).toMatchObject({ totalMg: null, volumeMl: null, weightKgUsed: '' });
+      }
     } finally {
       URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke;
       HTMLAnchorElement.prototype.click = clickAnchor;
@@ -158,8 +164,12 @@ for (const choice of [
     expect((await db.cases.get('fake-case'))!.weightKg).toBe(choice.weight);
 
     await premed();
-    expect(el.querySelector('.formula')?.textContent).toContain(choice.weight + ' кг × 3');
-    expect(el.querySelector('.formula')?.textContent).toContain(choice.mg + ' мг');
+    // Выбранное введение — записанное до конфликта: его значения не меняются.
+    expect(el.textContent).toContain('Доза записана до выбора веса — подтвердите введённый объём');
+    const pendingRow = [...el.querySelectorAll<HTMLButtonElement>('button.prow')].find(b => b.textContent?.includes('подтвердите введённый объём'));
+    expect(pendingRow).toBeTruthy();
+    await act(async () => { pendingRow!.click(); });
+    await tick();
     expect(el.textContent).not.toContain('Сначала выберите вес');
     await click('Повторить эту дозу');
     const after = await db.drugAdmins.toArray();
@@ -167,13 +177,17 @@ for (const choice of [
     const fresh = after.filter(r => !rows.some(old => old.id === r.id));
     expect(fresh[0]).toMatchObject({ weightKgUsed: choice.weight, totalMg: choice.mg, volumeMl: Number(choice.ml) });
 
-    // Дозы, сохранённые во время конфликта, после выбора тоже пересчитаны от выбранного веса.
-    for (const r of after) expect(r).toMatchObject({ weightKgUsed: choice.weight, totalMg: choice.mg });
+    // Дозы без объёма, сохранённые во время конфликта, ждут подтверждения объёма.
+    for (const r of after) {
+      if (r.id === 'initial') expect(r).toMatchObject({ weightKgUsed: '28', totalMg: 84, volumeMl: 42 });
+      else if (r.id === fresh[0].id) continue;
+      else expect(r).toMatchObject({ weightKgUsed: choice.weight, totalMg: null, volumeMl: null, volumeBasis: 'unconfirmed' });
+    }
     await mount(createElement(PrintView, { id: 'fake-case' }));
     expect(el.textContent).not.toContain('вес не выбран');
     const printedAfter = [...el.querySelectorAll('tr')].filter(tr => tr.textContent?.includes('Вымышленный препарат') && tr.querySelectorAll('td').length > 4);
     expect(printedAfter.length).toBe(5);
-    for (const tr of printedAfter) expect(tr.querySelectorAll('td')[5].textContent).toBe(String(choice.mg));
+    expect(printedAfter.map(tr => tr.querySelectorAll('td')[5].textContent).sort()).toEqual(['84', String(choice.mg), '—', '—', '—'].sort());
 
   });
 }

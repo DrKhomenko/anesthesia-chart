@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import { noteWriteFailed, noteWriteSaved, onWeightConflictResolved, trackWrite, unsavedMarks } from '../ui/unsaved';
 import type { Species, DoseUnit, ConcUnit, VitalParam, ExamLabParam } from '../core/logic';
-import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, attachMapToPatch, fillMapOnVitals } from '../core/logic';
+import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, fmt, parseNum, attachMapToPatch, fillMapOnVitals } from '../core/logic';
 import type { InfusionSegment } from '../core/infusions';
 import { DEFAULT_INFUSION_RATE_UNITS, infusionRateUnitsOf } from '../core/infusions';
 import type { DefaultGasSetting, GasChoice } from '../core/gas';
@@ -182,8 +182,10 @@ export interface DrugAdmin extends Syncable {
   manualOverride: boolean; overrideReason: string | null;
   route: RouteRu; givenAt: string; givenBy: string; note: string;
   repeatOfId: string | null; nextDueAt: string | null;
-  /** Доза сохранена при конфликте веса без расчёта мг и мл. После выбора веса будет пересчитана. */
+  /** Доза сохранена при конфликте веса без расчёта мг и мл. */
   pendingWeight?: boolean;
+  /** unconfirmed — после выбора веса ждём подтверждения объёма; actual — мг считаются по введённому объёму. */
+  volumeBasis?: 'unconfirmed' | 'actual';
   /** Препарат не из утверждённого справочника. Старые записи без поля открываются как обычно. */
   offFormulary?: boolean;
   draftId?: string;
@@ -353,12 +355,12 @@ const SKIP = new Set(['updatedAt', 'version', 'syncState', 'deviceId']);
 /** Единая точка записи: сохраняет, поднимает version, ставит «ждёт отправки», пишет историю правок по каждому полю. */
 export async function saveWithAudit<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
   if ((opts.database ?? db) !== db) return saveWithAuditNow(table, entityType, next, opts);
-  if (entityType === 'DrugAdmin') {
-    const a = next as unknown as DrugAdmin;
-    if (!a.deletedAt && workingWeight({ id: a.caseId, weightKg: a.weightKgUsed }) === null) next = recalcAdmin(a, '') as unknown as T;
-  }
   return trackWrite(entityType + ':' + next.id, async () => {
     const existed = await table.get(next.id);
+    if (entityType === 'DrugAdmin') {
+      const a = next as unknown as DrugAdmin;
+      if (!a.deletedAt) next = guardAdmin(a, existed as unknown as DrugAdmin | undefined) as unknown as T;
+    }
     try {
       const saved = await saveWithAuditNow(table, entityType, next, opts);
       noteWriteSaved(entityType, saved as never, opts.caseId, existed as never);
@@ -480,18 +482,79 @@ export function workingWeight(c: Pick<CaseRec, 'id' | 'weightKg'>): string | nul
   return conflict ? null : c.weightKg;
 }
 
+export const CONFIRM_VOLUME_TEXT = 'Доза записана до выбора веса — подтвердите введённый объём';
+
+function mgFromVolume(row: DrugAdmin): number | null {
+  const v = row.volumeMl, c = row.concentration;
+  if (v == null || !Number.isFinite(v) || v < 0 || c == null || !Number.isFinite(c) || c <= 0) return null;
+  return v * (row.concentrationUnit === 'mcg/ml' ? c / 1000 : row.concentrationUnit === 'percent' ? c * 10 : c);
+}
+
+/** Доза на кг для вывода: у введений с фактическим объёмом — по этому объёму и выбранному весу. */
+export function adminDose(a: DrugAdmin): string {
+  if (a.volumeBasis !== 'actual') return a.doseValue;
+  const w = parseNum(a.weightKgUsed);
+  if (a.totalMg == null || !(w > 0)) return '';
+  return fmt(a.totalMg / w * (a.doseUnit === 'mcg/kg' ? 1000 : 1), 3);
+}
+
+function resolveAdminWeight(row: DrugAdmin, weightKg: string): DrugAdmin {
+  const next: DrugAdmin = { ...row, weightKgUsed: weightKg, totalMg: null, volumeMl: null };
+  delete next.pendingWeight;
+  delete next.volumeBasis;
+  if (row.manualOverride && row.volumeMl != null) {
+    next.volumeMl = row.volumeMl;
+    next.totalMg = mgFromVolume(next);
+    next.volumeBasis = 'actual';
+  } else if (String(row.doseValue ?? '').trim() !== '') {
+    next.manualOverride = false;
+    next.volumeBasis = 'unconfirmed';
+  } else {
+    next.manualOverride = false;
+  }
+  return next;
+}
+
 export function recalcAdmin(row: DrugAdmin, weightKg: string): DrugAdmin {
   if (workingWeight({ id: row.caseId, weightKg }) === null) {
     // Введённая доза сохраняется, но без расчёта от неподтверждённого веса.
     const manual = row.manualOverride ? row.volumeMl : null;
-    return { ...row, weightKgUsed: '', totalMg: null, volumeMl: manual, pendingWeight: true };
+    const next: DrugAdmin = { ...row, weightKgUsed: '', totalMg: null, volumeMl: manual, pendingWeight: true };
+    delete next.volumeBasis;
+    return next;
+  }
+  if (row.pendingWeight) return resolveAdminWeight(row, weightKg);
+  if (row.volumeBasis === 'unconfirmed') return { ...row, totalMg: null, volumeMl: null };
+  if (row.volumeBasis === 'actual' && row.manualOverride) {
+    return { ...row, weightKgUsed: row.weightKgUsed || weightKg, totalMg: mgFromVolume(row) };
   }
   const r = calcDose({ weightKg, dose: row.doseValue, doseUnit: row.doseUnit, concentration: row.concentration, concUnit: row.concentrationUnit });
   const totalMg = r.ok ? r.totalMg : null;
   const volumeMl = r.ok && !row.manualOverride ? r.volumeMl : row.manualOverride ? row.volumeMl : null;
   const next = { ...row, weightKgUsed: weightKg, totalMg, volumeMl };
   delete next.pendingWeight;
+  delete next.volumeBasis;
   return next;
+}
+
+function guardAdmin(a: DrugAdmin, prev?: DrugAdmin): DrugAdmin {
+  const conflict = workingWeight({ id: a.caseId, weightKg: a.weightKgUsed }) === null;
+  if (conflict) {
+    // Ранее сделанное введение не трогаем, если врач не менял саму дозу, объём или концентрацию.
+    if (prev && !prev.pendingWeight && prev.volumeBasis !== 'unconfirmed'
+      && prev.doseValue === a.doseValue && prev.doseUnit === a.doseUnit
+      && prev.concentration === a.concentration && prev.concentrationUnit === a.concentrationUnit
+      && !!prev.manualOverride === !!a.manualOverride
+      && (!prev.manualOverride || prev.volumeMl === a.volumeMl)) {
+      const kept: DrugAdmin = { ...a, totalMg: prev.totalMg, volumeMl: prev.volumeMl, weightKgUsed: prev.weightKgUsed };
+      delete kept.pendingWeight;
+      if (prev.volumeBasis) kept.volumeBasis = prev.volumeBasis; else delete kept.volumeBasis;
+      return kept;
+    }
+    return recalcAdmin(a, '');
+  }
+  if (a.pendingWeight || a.volumeBasis) return recalcAdmin(a, a.weightKgUsed || prev?.weightKgUsed || '');
+  return a;
 }
 
 onWeightConflictResolved(caseId => {
@@ -501,13 +564,14 @@ onWeightConflictResolved(caseId => {
     const w = workingWeight(c);
     if (w === null) return;
     const rows = await db.drugAdmins.where('caseId').equals(caseId).filter(a => !!a.pendingWeight && !a.deletedAt).toArray();
-    for (const row of rows) await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin(row, w), { caseId, reason: 'пересчёт после выбора веса' });
+    for (const row of rows) await saveWithAudit(db.drugAdmins, 'DrugAdmin', resolveAdminWeight(row, w), { caseId, reason: 'пересчёт после выбора веса' });
   }).catch(e => { console.error('Не удалось пересчитать дозы после выбора веса', e); });
 });
 
-/** Копия введения для экспорта: при конфликте веса без расчётных величин. */
+/** Копия введения для экспорта: скрываются только величины, для которых ещё нужен расчёт. */
 export function adminForOutput(a: DrugAdmin): DrugAdmin {
-  if (workingWeight({ id: a.caseId, weightKg: a.weightKgUsed }) !== null && !a.pendingWeight) return a;
+  if (a.volumeBasis === 'unconfirmed') return { ...a, totalMg: null, volumeMl: null, volumeConfirmation: CONFIRM_VOLUME_TEXT } as DrugAdmin;
+  if (!a.pendingWeight) return a;
   return { ...a, totalMg: null, volumeMl: a.manualOverride ? a.volumeMl : null, weightKgUsed: '', weightConflict: 'вес не выбран' } as DrugAdmin;
 }
 
@@ -560,11 +624,14 @@ export function repeatDrugAdmin(c: CaseRec, row: DrugAdmin, opts: { givenAt?: st
     phase, doseValue: row.doseValue, doseUnit: row.doseUnit, weightKgUsed: workingWeight(c) === null ? '' : workingWeight(c) || row.weightKgUsed,
     concentration, concentrationUnit,
     totalMg: row.totalMg, volumeMl: row.volumeMl, manualOverride: row.manualOverride, overrideReason: row.overrideReason,
+    ...(row.volumeBasis === 'actual' ? { volumeBasis: 'actual' as const } : {}),
     route: row.route, givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || row.givenBy,
     note: '', repeatOfId: row.repeatOfId ?? row.id, nextDueAt: null,
     ...(row.offFormulary ? { offFormulary: true } : {}),
   };
-  return recalcAdmin(next, workingWeight(c) === null ? '' : workingWeight(c) || row.weightKgUsed);
+  const repeated = recalcAdmin(next, workingWeight(c) === null ? '' : workingWeight(c) || row.weightKgUsed);
+  if (repeated.volumeBasis === 'actual') repeated.weightKgUsed = next.weightKgUsed;
+  return repeated;
 }
 
 /** Добавить породу (с дедупликацией по виду, реактивация скрытой). */

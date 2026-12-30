@@ -3,7 +3,7 @@ import { useUnsavedMarks } from './unsaved';
 import { useEffect, useRef, useState } from 'react';
 import { IcuStaffPick } from './IcuStaffPick';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, workingWeight, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
+import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, workingWeight, adminDose, CONFIRM_VOLUME_TEXT, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit, type DoseResult } from '../core/logic';
 import { useCaseDraft } from './useCase';
 import { go, type SaveState } from './App';
@@ -199,15 +199,15 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
 
 export function AdminRow({ a, on, onSelect, onTimer }: { a: DrugAdmin; on: boolean; onSelect: () => void; onTimer?: () => void }) {
   useUnsavedMarks();
-  const noWeight = workingWeight({ id: a.caseId, weightKg: '' }) === null;
+  const noWeight = !!a.pendingWeight;
   const unitDose = a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг';
   return <div className={`prow-wrap ${on ? 'on' : ''}`}>
     <button type="button" className={`prow ${on ? 'on' : ''}`} onClick={onSelect}>
     <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{a.offFormulary ? <span className="tag neutral" style={{ marginLeft: 6 }}>{OFF_FORMULARY_LABEL}</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
-      <div className="pg">{a.genericNameSnapshot || unitDose}</div></div>
-    <div className="pv" data-u="мг/кг">{a.doseValue || '—'}</div>
-    <div className="pvl" data-u="мл">{noWeight && !a.manualOverride ? 'Сначала выберите вес' : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</div>
-    <div className="pv" data-u="всего, мг">{noWeight ? '—' : a.totalMg != null ? fmt(a.totalMg, 3) : a.pendingWeight && a.doseValue ? 'не пересчитано' : '—'}</div>
+      <div className="pg">{a.genericNameSnapshot || unitDose}</div>{a.volumeBasis === 'unconfirmed' && <div className="lh w">{CONFIRM_VOLUME_TEXT}</div>}</div>
+    <div className="pv" data-u="мг/кг">{adminDose(a) || '—'}</div>
+    <div className="pvl" data-u="мл">{noWeight && !a.manualOverride ? 'Сначала выберите вес' : a.volumeBasis === 'unconfirmed' ? '—' : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</div>
+    <div className="pv" data-u="всего, мг">{noWeight || a.volumeBasis === 'unconfirmed' ? '—' : a.totalMg != null ? fmt(a.totalMg, 3) : '—'}</div>
     <div className="pv muted" data-u="мг/мл">{a.concentration != null ? fmt(a.concentration, 3) : '—'}</div>
     <div data-u="путь"><span className="chip" style={{ margin: 0, background: '#2c2c2e', color: '#fff', height: 40, minHeight: 40 }}>{ROUTE_CHIP[a.route] ?? a.route}</span></div>
     <div className="pv" data-u="время">{new Date(a.givenAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
@@ -218,6 +218,22 @@ export function AdminRow({ a, on, onSelect, onTimer }: { a: DrugAdmin; on: boole
   </div>;
 }
 
+function ConfirmVolume({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: string; onPatch: (p: Partial<DrugAdmin>, reason?: string | null) => void }) {
+  const suggested = calcDose({ weightKg: a.weightKgUsed || weightKg, dose: a.doseValue, doseUnit: a.doseUnit, concentration: a.concentration, concUnit: a.concentrationUnit });
+  const initial = suggested.ok ? fmt(suggested.volumeMl) : '';
+  const [value, setValue] = useState(initial);
+  const exact = suggested.ok && value === initial ? suggested.volumeMl : parseNum(value);
+  const valid = Number.isFinite(exact) && exact >= 0;
+  return <div className="warn" style={{ color: 'var(--amber)' }}>
+    <div>{CONFIRM_VOLUME_TEXT}</div>
+    {suggested.ok && <div className="small" style={{ marginTop: 4 }}>Предложение по выбранному весу {a.weightKgUsed || weightKg} кг: {fmt(suggested.volumeMl)} мл. До подтверждения объём не записан.</div>}
+    <label className="field" style={{ marginTop: 8 }}><span className="fl">Введённый объём, мл</span>
+      <input aria-label="Введённый объём, мл" inputMode="decimal" value={value} onChange={e => setValue(e.target.value)} /></label>
+    <button type="button" className="btn sec" style={{ marginTop: 8 }} disabled={!valid}
+      onClick={() => { if (valid) onPatch({ volumeMl: exact, manualOverride: true, volumeBasis: 'actual' }, 'подтверждён введённый объём'); }}>Подтвердить объём</button>
+  </div>;
+}
+
 export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: string | null; onPatch: (p: Partial<DrugAdmin>, reason?: string | null) => void }) {
   useUnsavedMarks();
   const noWeight = weightKg === null || workingWeight({ id: a.caseId, weightKg }) === null;
@@ -225,17 +241,28 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
   const [vol, setVol] = useState(a.volumeMl != null ? fmt(a.volumeMl) : '');
   const [reason, setReason] = useState(a.overrideReason ?? '');
   useEffect(() => { setVol(a.volumeMl != null ? fmt(a.volumeMl) : ''); setReason(a.overrideReason ?? ''); }, [a.id, a.volumeMl, a.overrideReason, a.updatedAt]);
+  if (a.volumeBasis === 'unconfirmed') return <section className="card" style={{ border: '1px solid var(--brand)' }}>
+    <div className="h">Расчёт дозы · {a.drugNameSnapshot}</div>
+    <ConfirmVolume key={a.id + ':' + a.doseValue + ':' + a.doseUnit + ':' + a.concentration + ':' + a.concentrationUnit + ':' + a.weightKgUsed}
+      a={a} weightKg={weightKg ?? ''} onPatch={onPatch} />
+  </section>;
   return <section className="card" style={{ border: '1px solid var(--brand)' }}>
     <div className="h">Расчёт дозы · {a.drugNameSnapshot}</div>
-    {r.ok ? <div className="formula">{r.formula.replace(' = ', ' = ').split(' = ').length
+    {a.volumeBasis === 'actual' || (noWeight && !a.pendingWeight) ? <div className="formula">
+      {a.volumeBasis === 'actual'
+        ? <>{a.volumeMl != null ? fmt(a.volumeMl) : '—'} мл × {a.concentration != null ? fmt(a.concentration, 3) : '—'} {CONC[a.concentrationUnit]} = <b>{a.totalMg != null ? fmt(a.totalMg, 3) : '—'} мг</b><br />{a.totalMg != null ? fmt(a.totalMg, 3) : '—'} мг ÷ {a.weightKgUsed || '—'} кг = <b>{adminDose(a) || '—'} {DOSE[a.doseUnit]}</b>
+          {a.doseValue && <div className="muted small">Исходная доза: {a.doseValue} {DOSE[a.doseUnit]}</div>}</>
+        : <>Сохранено в карте: <b>{a.totalMg != null ? fmt(a.totalMg, 3) : '—'} мг</b>, <b>{a.volumeMl != null ? fmt(a.volumeMl) : '—'} мл</b>{a.weightKgUsed ? <> (вес {a.weightKgUsed} кг)</> : null}</>}
+    </div>
+    : r.ok ? <div className="formula">{r.formula.replace(' = ', ' = ').split(' = ').length
       ? <>{weightKg || '—'} кг × {a.doseValue || '—'} {a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'} = <b>{fmt(r.totalMg, 3)} мг</b><br />{fmt(r.totalMg, 3)} мг ÷ {a.concentration} {a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'} = <b>{fmt(r.volumeMl)} мл</b></>
       : r.formula}</div>
       : noWeight ? <div><ChooseWeight caseId={a.caseId} /></div>
       : <div className="muted">{r.error}. Вес берётся из шапки, концентрация — из справочника (можно поправить рядом с дозой).</div>}
     <div className="volrow">
-      <span className="vol">{noWeight && !a.manualOverride ? <ChooseWeight caseId={a.caseId} /> : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</span><span className="vunit">мл</span>
+      <span className="vol">{a.pendingWeight && !a.manualOverride ? <ChooseWeight caseId={a.caseId} /> : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</span><span className="vunit">мл</span>
     </div>
-    <div className="muted small" style={{ marginTop: 4 }}>Вес из шапки карты. Концентрацию можно поправить рядом с дозой — объём пересчитается.</div>
+    <div className="muted small" style={{ marginTop: 4 }}>{a.volumeBasis === 'actual' ? 'Мг считаются по введённому объёму и концентрации.' : 'Вес из шапки карты. Концентрацию можно поправить рядом с дозой — объём пересчитается.'}</div>
     <button type="button" className="toggle" style={{ marginTop: 12 }} onClick={() => void onPatch({ manualOverride: !a.manualOverride, overrideReason: !a.manualOverride ? reason : a.overrideReason }, a.manualOverride ? 'снята ручная правка объёма' : 'ручная правка объёма')}>
       <span>Ручная правка объёма</span>
       <span className={`knob ${a.manualOverride ? 'on' : ''}`}><i /></span>
@@ -243,7 +270,7 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
     {a.manualOverride && <div className="g g2" style={{ marginTop: 10 }}>
       <label className="field"><span className="fl">Объём, мл</span>
         <input inputMode="decimal" value={vol} onChange={e => setVol(e.target.value)}
-          onBlur={() => { const n = parseNum(vol); if (Number.isFinite(n) && n >= 0) void onPatch({ volumeMl: n, manualOverride: true, overrideReason: reason || a.overrideReason }, 'ручная правка объёма'); }} /></label>
+          onBlur={() => { if (a.volumeMl != null && vol === fmt(a.volumeMl)) return; const n = parseNum(vol); if (Number.isFinite(n) && n >= 0) void onPatch({ volumeMl: n, manualOverride: true, overrideReason: reason || a.overrideReason }, 'ручная правка объёма'); }} /></label>
       <label className="field"><span className="fl">Причина правки</span>
         <input value={reason} placeholder="по желанию" onChange={e => setReason(e.target.value)}
           onBlur={() => { if (reason !== (a.overrideReason ?? '')) void onPatch({ overrideReason: reason, manualOverride: true }, 'ручная правка объёма'); }} /></label>
@@ -299,7 +326,8 @@ export function DoseBlock({ a, weightKg, onPatch, min, max, recent }: { a: DrugA
   const noWeight = weightKg === null || workingWeight({ id: a.caseId, weightKg }) === null;
   const r: DoseResult = noWeight ? { ok: false, error: '' } : calcDose({ weightKg: weightKg ?? '', dose: a.doseValue, doseUnit: a.doseUnit, concentration: a.concentration, concUnit: a.concentrationUnit });
   const manual = a.manualOverride && a.volumeMl != null;
-  const shown = manual ? fmt(a.volumeMl!) : r.ok ? fmt(r.volumeMl) : null;
+  const saved = noWeight && !a.pendingWeight;
+  const shown = a.volumeBasis === 'unconfirmed' ? null : manual || (saved && a.volumeMl != null) ? fmt(a.volumeMl!) : r.ok ? fmt(r.volumeMl) : null;
   return <div className="dose-block">
     <div className="dose-line">
       <DosePicker label={`Доза, ${DOSE[a.doseUnit]}`} value={a.doseValue} unit={a.doseUnit}
@@ -308,7 +336,7 @@ export function DoseBlock({ a, weightKg, onPatch, min, max, recent }: { a: DrugA
         <span className="fl">Объём</span>
         <span className="dose-vol-num">{shown ?? '—'}</span>
         <span className="dose-vol-unit">{manual ? 'мл · вручную' : 'мл'}</span>
-        {noWeight ? <span className="dose-vol-why"><ChooseWeight caseId={a.caseId} /></span> : !manual && !r.ok && <span className="dose-vol-why">{r.error}</span>}
+        {saved ? null : noWeight ? <span className="dose-vol-why"><ChooseWeight caseId={a.caseId} /></span> : a.volumeBasis === 'unconfirmed' ? <span className="dose-vol-why">подтвердите введённый объём</span> : !manual && !r.ok && <span className="dose-vol-why">{r.error}</span>}
       </div>
       <div className="dose-conc-box">
         <label className="field"><span className="fl">Концентрация, {CONC[a.concentrationUnit]}</span>

@@ -1,4 +1,4 @@
-import { workingWeight } from '../db/db';
+import { workingWeight, adminDose, CONFIRM_VOLUME_TEXT } from '../db/db';
 import { useUnsavedMarks } from './unsaved';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick, lateEntryText } from '../db/db';
@@ -57,7 +57,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
   const pv = c.preInductionVitals ?? {}; const bv = c.baselineVitals ?? {};
   useUnsavedMarks();
   const weight = workingWeight(c);
-  const totals = weight === null ? drugTotals(admins.map(a => ({ ...a, totalMg: null, volumeMl: null }))) : drugTotals(admins);
+  const totals = drugTotals(admins);
   const series = buildSeries(ticks);
   const qual = r.quality ? `${r.quality}${scale[r.quality - 1] ? ` — ${scale[r.quality - 1]}` : ''}` : '—';
   const transfer = r.transferTo === 'ward' ? 'стационар' : r.transferTo === 'icu' ? 'ОРИТ' : r.transferTo === 'home' ? 'домой' : '—';
@@ -114,7 +114,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     {admins.length === 0 ? <div className="psub">Нет записей</div> :
       <table><thead><tr><th>Этап</th><th>Время</th><th>Препарат</th><th>Доза</th><th>мл</th><th>мг</th><th>Конц.</th><th>Путь</th><th>Ввёл</th></tr></thead><tbody>
         {admins.map(a => <tr key={a.id}><td>{PHASE_RU[a.phase] ?? a.phase}</td><td>{tm(a.givenAt)}</td><td>{a.drugNameSnapshot}{a.offFormulary ? <> <OffTag /></> : null}</td>
-          <td className="n">{a.doseValue ? `${a.doseValue} ${a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}` : '—'}</td><td className="n">{(weight === null || a.pendingWeight) && !(a.manualOverride && a.volumeMl != null) ? 'вес не выбран' : n(a.volumeMl, 2)}</td><td className="n">{weight === null || a.pendingWeight ? 'вес не выбран' : n(a.totalMg, 3)}</td>
+          <td className="n">{adminDose(a) ? adminDose(a) + ' ' + (a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг') : '—'}</td><td className="n">{a.pendingWeight && !(a.manualOverride && a.volumeMl != null) ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? CONFIRM_VOLUME_TEXT : n(a.volumeMl, 2)}</td><td className="n">{a.pendingWeight ? 'вес не выбран' : a.volumeBasis === 'unconfirmed' ? '—' : n(a.totalMg, 3)}</td>
           <td className="n">{a.concentration != null ? `${fmt(a.concentration, 3)} ${a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'}` : '—'}</td>
           <td>{a.route}</td><td>{v(a.givenBy)}</td></tr>)}
       </tbody></table>}
@@ -207,7 +207,12 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       <h2>Итого по препаратам</h2>
       {totals.length === 0 ? <div className="psub">—</div> :
         <table><thead><tr><th>Препарат</th><th>Введений</th><th>Всего, мг</th><th>Всего, мл</th></tr></thead><tbody>
-          {totals.map(t => <tr key={t.name}><td>{t.name}{t.offFormulary ? <> <OffTag /></> : null}</td><td className="n">{t.count}</td><td className="n">{weight === null ? 'вес не выбран' : n(t.totalMg, 3)}</td><td className="n">{weight === null ? 'вес не выбран' : n(t.totalMl, 2)}</td></tr>)}
+          {totals.map(t => {
+            const group = admins.filter(a => (a.drugNameSnapshot || '—').trim() === t.name && !!a.offFormulary === !!t.offFormulary);
+            const missing = (field: 'totalMg' | 'volumeMl') => group.some(a => a.pendingWeight && a[field] == null) ? 'вес не выбран'
+              : group.some(a => a.volumeBasis === 'unconfirmed') ? 'объём не подтверждён' : '—';
+            return <tr key={t.name}><td>{t.name}{t.offFormulary ? <> <OffTag /></> : null}</td><td className="n">{t.count}</td><td className="n">{t.totalMg == null ? missing('totalMg') : n(t.totalMg, 3)}</td><td className="n">{t.totalMl == null ? missing('volumeMl') : n(t.totalMl, 2)}</td></tr>;
+          })}
         </tbody></table>}
       <div className="sign">
         <span>Анестезиолог: <b>{r.signedBy || c.anesthesiologist || '________________'}</b>{r.signedAt ? ` · подписано ${new Date(r.signedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>
