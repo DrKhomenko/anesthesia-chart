@@ -7,7 +7,7 @@ import {
   type EntryField, type FieldTouch,
 } from '../core/quickEntry';
 import { calcMap, fmt } from '../core/logic';
-import type { GasId } from '../core/gas';
+import type { GasChoice, GasId } from '../core/gas';
 import { FIELD_TO_GAS, GAS_FIELD, GAS_RU } from '../core/gas';
 import { DEFAULT_VENT_MODES, modesForPicker } from '../core/ventModes';
 import { TimePicker } from './pickers';
@@ -27,7 +27,7 @@ export interface QuickEntryState {
   previous?: VitalFields | null;
   mergeNote?: string | null;
   /** Выбранный газ минуты. null — сначала спросить, не оба поля. */
-  gas?: GasId | null;
+  gas?: GasChoice | null;
   startKey?: string;
   initialDraft?: Record<string, string>;
   mapManual?: boolean;
@@ -48,10 +48,10 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   state: QuickEntryState;
   onCancel: () => void;
   onConfirm: (patch: Partial<VitalFields>, at: string) => void;
-  onGasChange?: (gas: GasId) => void;
+  onGasChange?: (gas: GasChoice) => void;
   dictation?: QuickDictation;
 }) {
-  const [gas, setGas] = useState<GasId | null>(state.gas ?? null);
+  const [gas, setGas] = useState<GasChoice | null>(state.gas ?? null);
   const allFields = useMemo(() => gas ? withGasField(state.fields, gas) : state.fields.filter(f => !FIELD_TO_GAS[f.key]), [state.fields, gas]);
   // Режим выбирается чипами рядом с аппаратом, отдельным шагом клавиатуры не идёт.
   const fields = useMemo(() => allFields.filter(f => f.key !== 'ventMode'), [allFields]);
@@ -116,7 +116,9 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const commitWith = (d: Record<string, string>, t: Record<string, FieldTouch>, man: boolean) => {
     if (!gas) { setGasMissing(true); return; }
     savedRef.current = true; clearQeDraft(draftKey);
-    onConfirm(entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t }), at);
+    const patch = entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t });
+    if (gas === 'none') { delete patch.sevoPct; delete patch.isoPct; }
+    onConfirm({ ...patch, gas }, at);
   };
   const commit = () => commitWith(draft, touch, mapManual);
   const next = () => { if (last) commit(); else skip(); };
@@ -146,12 +148,25 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     if (k === ',' && !field.allowDecimal) return;
     setRaw(applyKeypad(raw, k, field.allowDecimal), 'edited');
   };
-  const switchGas = (g: GasId) => {
+  const switchGas = (g: GasChoice) => {
     setGas(g);
     setGasMissing(false);
     onGasChange?.(g);
+    if (g === 'none') {
+      setDraft(withoutGas);
+      setTouch(withoutGas);
+      setVoiceParsed(v => v ? { ...v, values: withoutGas(v.values) } : v);
+      setVoiceKeys(s => new Set([...s].filter(k => !FIELD_TO_GAS[k])));
+      setFromDraft(s => new Set([...s].filter(k => !FIELD_TO_GAS[k])));
+    }
     setIdx(i => {
       const cur = fields[i];
+      if (g === 'none' || gas === 'none') {
+        const nextFields = withGasField(state.fields, g).filter(f => f.key !== 'ventMode');
+        const key = cur && FIELD_TO_GAS[cur.key] ? (g === 'none' ? null : GAS_FIELD[g]) : cur?.key;
+        const j = key ? nextFields.findIndex(f => f.key === key) : -1;
+        return j >= 0 ? j : Math.max(0, Math.min(i, nextFields.length - 1));
+      }
       if (cur && FIELD_TO_GAS[cur.key]) {
         const nextFields = withGasField(state.fields, g);
         const j = nextFields.findIndex(f => f.key === GAS_FIELD[g]);
@@ -208,9 +223,10 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     if (jump >= 0) setIdx(jump);
   };
 
+  const applyVoiceRef = useRef(applyVoice); applyVoiceRef.current = applyVoice;
   useEffect(() => {
     if (voiceText.trim() && !dictStarted.current) { dictStarted.current = new Date().toISOString(); setDictAt(dictStarted.current); }
-    const id = window.setTimeout(() => applyVoice(voiceText), 700);
+    const id = window.setTimeout(() => applyVoiceRef.current(voiceText), 700);
     return () => window.clearTimeout(id);
   }, [voiceText]); // пауза после ввода; ключи и режимы берутся из текущего замыкания
 
@@ -259,8 +275,13 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     if (d.gas !== undefined) { setGas(d.gas); if (d.gas) onGasChange?.(d.gas); }
     if (d.at) setAt(d.at);
     setIdx(d.idx ?? 0);
-    setDraft(s => ({ ...s, ...d.draft }));
-    setTouch(d.touch ?? {});
+    if (d.gas === 'none') {
+      setDraft(s => withoutGas({ ...s, ...d.draft }));
+      setTouch(withoutGas(d.touch ?? {}));
+    } else {
+      setDraft(s => ({ ...s, ...d.draft }));
+      setTouch(d.touch ?? {});
+    }
     setMapManual(!!d.mapManual);
     setDictPhase(d.dictPhase ?? 'maintenance'); setDictPhaseTouched(!!d.dictPhaseTouched);
     setDictRemoved(new Set(d.dictRemoved ?? [])); setDictDrafts(d.dictDrafts ?? {}); setDictAccepted(new Set(d.dictAccepted ?? []));
@@ -354,10 +375,11 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
         <div className="seg qe-gas-seg">
           <button type="button" className={gas === 'sevo' ? 'on' : ''} onClick={() => switchGas('sevo')}>Sevo</button>
           <button type="button" className={gas === 'iso' ? 'on' : ''} onClick={() => switchGas('iso')}>Iso</button>
+          <button type="button" className={gas === 'none' ? 'on' : ''} onClick={() => switchGas('none')}>Без газа</button>
         </div>
         {needGas && gasMissing && <div role="alert" ref={e => { e?.scrollIntoView?.({ block: 'nearest' }); }}
           style={{ flex: '1 1 100%', color: 'var(--txt)', fontWeight: 600, borderLeft: '3px solid var(--txt)', paddingLeft: 10 }}>
-          Не сохранено: выберите газ — Sevo или Iso — и снова нажмите «Сохранить».
+          Не сохранено: выберите газ — Sevo, Iso или «Без газа» — и снова нажмите «Сохранить».
         </div>}
       </div>
       {modeField && <div className="qe-mode">
@@ -376,6 +398,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
         <div className="qe-enums" style={{ marginTop: 12 }}>
           <button type="button" className="qe-enum" onClick={() => switchGas('sevo')}>Sevo</button>
           <button type="button" className="qe-enum" onClick={() => switchGas('iso')}>Iso</button>
+          <button type="button" className="qe-enum" onClick={() => switchGas('none')}>Без газа</button>
         </div>
       </div>}
       {!needGas && field && <>
@@ -420,6 +443,12 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
       </div>}
     </div>
   </Overlay>;
+}
+
+function withoutGas<T>(values: Record<string, T>): Record<string, T> {
+  const next = { ...values };
+  for (const k of Object.keys(FIELD_TO_GAS)) delete next[k];
+  return next;
 }
 
 function entryFieldOrderSafe(fields: EntryField[]): EntryField[] {

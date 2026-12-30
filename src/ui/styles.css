@@ -806,3 +806,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 }
 
 .qe-gas{flex-wrap:wrap}
+
+.qe-gas-seg{flex-wrap:wrap;width:max-content;max-width:100%}
+.qe-gas .qe-gas-seg button{flex:1 0 auto;min-height:44px;min-width:44px;white-space:nowrap}

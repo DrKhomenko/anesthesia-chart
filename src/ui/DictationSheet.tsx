@@ -114,9 +114,12 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
 
   const save = async () => {
     if (!parsed || !canConfirm) return;
-    setSaving(true); onSaved('saving');
+    setSaving(true); onSaved('saving'); setErr('');
     try {
       await saveDictation({ c, items: keep, at, phase, vitals: vitalKeys.length ? { values: parsed.values, mapManual: parsed.mapManual } : undefined });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+      return;
     } finally { onSaved('saved'); setSaving(false); }
     onClose();
   };
@@ -144,6 +147,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
       </>}
       {step === 'review' && parsed && <>
         <div className="vinfo">В карту ничего не записано, пока не нажмёте „Подтвердить“.</div>
+        {err && <div role="alert" className="vinfo">{err}</div>}
         <VoicePhrase phrase={parsed.phrase} marks={marks} />
         <div className="vstage">
           <div className="muted small vwhen">Запись пойдёт в этап {stage}, сейчас {formatClock(now)}</div>

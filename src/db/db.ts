@@ -3,7 +3,7 @@ import type { Species, DoseUnit, ConcUnit, VitalParam, ExamLabParam } from '../c
 import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, attachMapToPatch, fillMapOnVitals } from '../core/logic';
 import type { InfusionSegment } from '../core/infusions';
 import { DEFAULT_INFUSION_RATE_UNITS, infusionRateUnitsOf } from '../core/infusions';
-import type { DefaultGasSetting, GasId } from '../core/gas';
+import type { DefaultGasSetting, GasChoice } from '../core/gas';
 import { normalizeDefaultGas } from '../core/gas';
 import { DEFAULT_REMINDER_INTERVAL_MIN, normalizeReminderInterval } from '../core/reminder';
 import { DEFAULT_LOCAL_ANESTHETICS, type BlockGuidance, type BlockSide, type LocalAnestheticCat } from '../core/regional';
@@ -46,7 +46,7 @@ export interface CaseRec extends Syncable {
   surgeryStartAt?: string | null; surgeryEndAt?: string | null;
   induction?: InductionData; recovery?: RecoveryData;
   /** Газ на поддержании, если сменили переключателем. Иначе берётся из индукции / настроек. */
-  maintenanceGas?: GasId | '' | null;
+  maintenanceGas?: GasChoice | '' | null;
   /** Связь с листом ОРИТ (если карта начата из ОРИТ). Только id и код листа — данных владельца нет. */
   icuLink?: import('../core/icuLink').IcuLink;
   /** Пациент ОРИТ, выбранный в карте через «Из ОРИТ» (если карта не начата по ссылке из ОРИТ). */
@@ -191,6 +191,8 @@ export interface VitalFields {
   peep?: number | null; vtInsp?: number | null; vtExp?: number | null; tidalVolume?: number | null;
   mv?: number | null; rrMeas?: number | null; fio2?: number | null; raw?: number | null; compliance?: number | null;
   sevoPct?: number | null; isoPct?: number | null; o2Flow?: number | null;
+  /** У старых записей отсутствует: газ определяется по sevoPct / isoPct. */
+  gas?: GasChoice;
   sourceMonitorId?: string | null; sourceMachineId?: string | null;
   thumbnailMonitor?: string | null; thumbnailMachine?: string | null;
 }
@@ -579,6 +581,11 @@ export function lateEntryText(t: { lateEntry?: { savedAt: string; by: string } |
   return 'внесено позже · ' + hm + (t.lateEntry.by ? ' · ' + t.lateEntry.by : '');
 }
 
+export function assertGasCompatible(existing: VitalFields | undefined, patch: Partial<VitalFields>): void {
+  if (existing?.gas === 'none' && !patch.gas && (patch.sevoPct != null || patch.isoPct != null))
+    throw new Error('В этой минуте записано «Без газа». Откройте «+ Запись» и выберите газ. Запись не сохранена.');
+}
+
 export async function upsertVitalTick(opts: {
   caseId: string; at: Date | string; patch: Partial<VitalFields>;
   database?: ChartDB; reason?: string | null;
@@ -590,6 +597,13 @@ export async function upsertVitalTick(opts: {
   const clean: Partial<VitalFields> = {};
   for (const [k, v] of Object.entries(opts.patch) as [keyof VitalFields, unknown][]) {
     if (v != null && v !== '') (clean as Record<string, unknown>)[k] = v;
+  }
+  const hasAgent = clean.sevoPct != null || clean.isoPct != null;
+  if (clean.gas === 'none') {
+    if (hasAgent) throw new Error('Выбрано «Без газа», но указана концентрация газа. Запись не сохранена.');
+    clean.sevoPct = null; clean.isoPct = null;
+  } else {
+    assertGasCompatible(existing, clean);
   }
   const savedAt = new Date();
   const late = savedAt.getTime() - new Date(atIso).getTime() > 60 * 60000;
@@ -604,7 +618,9 @@ export async function upsertVitalTick(opts: {
     return saveWithAudit(d.vitals, 'VitalTick', fillMapOnVitals({ ...existing, ...clean, ...(le ? { lateEntry: le } : {}) }), { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
   }
   const le = await lateOf();
-  const rec: VitalTick = fillMapOnVitals({ ...meta(), caseId: opts.caseId, at: atIso, ...clean, ...(le ? { lateEntry: le } : {}) });
+  const created = { ...clean };
+  if (created.gas === 'none') { delete created.sevoPct; delete created.isoPct; }
+  const rec: VitalTick = fillMapOnVitals({ ...meta(), caseId: opts.caseId, at: atIso, ...created, ...(le ? { lateEntry: le } : {}) });
   return saveWithAudit(d.vitals, 'VitalTick', rec, { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
 }
 

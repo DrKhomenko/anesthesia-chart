@@ -1,7 +1,7 @@
 // Быстрый ручной ввод минуты. Порядок полей — из шаблонов приборов, дозы и пороги не придумываются.
 import { FIELD_BY_KEY, MACHINE_FIELDS, MONITOR_FIELDS, type DeviceField, type FieldKind } from './devices';
 import { attachMapToPatch, calcMap, fmt, parseNum } from './logic';
-import type { GasId } from './gas';
+import type { GasChoice } from './gas';
 import { FIELD_TO_GAS, GAS_FIELD } from './gas';
 import { isOutOfRange, type ParsedValue } from './vision';
 import type { VitalFields } from '../db/db';
@@ -116,7 +116,7 @@ export function entryFieldOrder(opts: {
   monitorFieldKeys?: string[] | null;
   machineFieldKeys?: string[] | null;
   /** Один газ (из индукции/настроек). null — оба не показываем, лист выберет газ. 'both' — старый режим (тесты/история). */
-  gas?: GasId | 'both' | null;
+  gas?: GasChoice | 'both' | null;
   /** Справочник режимов ИВЛ. Если не передан — стартовый набор. */
   ventModes?: string[] | null;
 } = {}): EntryField[] {
@@ -127,7 +127,7 @@ export function entryFieldOrder(opts: {
   const keys = DEFAULT_ENTRY_KEYS.filter(k => {
     if (k === 'sevoPct' || k === 'isoPct') {
       if (gas === 'both') return true;
-      if (!gas) return false;
+      if (!gas || gas === 'none') return false;
       return GAS_FIELD[gas] === k;
     }
     // Режим всегда в минуте (колонка таблицы), не зависит от шаблона прибора.
@@ -144,7 +144,8 @@ export function entryFieldOrder(opts: {
 }
 
 /** Подставить в список поле выбранного газа, убрав другой, не теряя остальные поля. */
-export function withGasField(fields: EntryField[], gas: GasId): EntryField[] {
+export function withGasField(fields: EntryField[], gas: GasChoice): EntryField[] {
+  if (gas === 'none') return fields.filter(f => !FIELD_TO_GAS[f.key]);
   const key = GAS_FIELD[gas];
   const field = entryFieldByKey(key);
   if (!field) return fields;

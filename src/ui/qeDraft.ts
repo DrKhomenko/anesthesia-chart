@@ -1,4 +1,4 @@
-import type { GasId } from '../core/gas';
+import type { GasChoice } from '../core/gas';
 import type { DrugPhase } from '../db/db';
 import type { FieldTouch } from '../core/quickEntry';
 import type { DrugDraft } from './DictationReview';
@@ -7,7 +7,7 @@ const PREFIX = 'anes.draft.';
 const MAX_AGE_MS = 3 * 24 * 3600 * 1000;
 
 export interface QeDraftData {
-  gas?: GasId | null;
+  gas?: GasChoice | null;
   at?: string;
   idx?: number;
   draft: Record<string, string>;

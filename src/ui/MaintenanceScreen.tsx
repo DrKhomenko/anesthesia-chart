@@ -329,14 +329,22 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
         <div className="field"><span className="fl">FiO₂, %</span><span className="tpval">{n(selected.fio2)}</span></div>
         <div className="field"><span className="fl">ЧД</span><span className="tpval">{n(selected.rr ?? selected.rrMeas)}</span></div>
       </div>
+      {(() => {
+        // Запись хранит свой газ; старые записи без него отображаются как раньше.
+        const legacy = selected.sevoPct != null && selected.isoPct == null ? 'sevo' : selected.isoPct != null && selected.sevoPct == null ? 'iso' : null;
+        const editGas = selected.gas ?? (gas === 'none' ? legacy : gas);
+        if (editGas === 'none') return <div className="muted" style={{ marginTop: 14 }}>Без газа</div>;
+        return <>
       <div className="g g2" style={{ marginTop: 14 }}>
-        {(gas !== 'iso') && <Field label="Sevo, %" value={selected.sevoPct == null ? '' : fmt(selected.sevoPct, 2)} num
+        {(editGas !== 'iso') && <Field label="Sevo, %" value={selected.sevoPct == null ? '' : fmt(selected.sevoPct, 2)} num
           onChange={v => { const n0 = parseNum(v); patchTick({ sevoPct: v.trim() === '' ? null : Number.isFinite(n0) ? n0 : selected.sevoPct }); }} />}
-        {(gas !== 'sevo') && <Field label="Iso, %" value={selected.isoPct == null ? '' : fmt(selected.isoPct, 2)} num
+        {(editGas !== 'sevo') && <Field label="Iso, %" value={selected.isoPct == null ? '' : fmt(selected.isoPct, 2)} num
           onChange={v => { const n0 = parseNum(v); patchTick({ isoPct: v.trim() === '' ? null : Number.isFinite(n0) ? n0 : selected.isoPct }); }} />}
       </div>
-      {gas === 'sevo' && selected.isoPct != null && <div className="muted small" style={{ marginTop: 6 }}>В этой минуте также Iso {fmt(selected.isoPct, 1)}% — запись сохранена.</div>}
-      {gas === 'iso' && selected.sevoPct != null && <div className="muted small" style={{ marginTop: 6 }}>В этой минуте также Sevo {fmt(selected.sevoPct, 1)}% — запись сохранена.</div>}
+      {editGas === 'sevo' && selected.isoPct != null && <div className="muted small" style={{ marginTop: 6 }}>В этой минуте также Iso {fmt(selected.isoPct, 1)}% — запись сохранена.</div>}
+      {editGas === 'iso' && selected.sevoPct != null && <div className="muted small" style={{ marginTop: 6 }}>В этой минуте также Sevo {fmt(selected.sevoPct, 1)}% — запись сохранена.</div>}
+        </>;
+      })()}
       {selected.mapManual && <div className="muted small" style={{ marginTop: 6 }}>МАД внесено вручную.</div>}
       <div className="muted small" style={{ marginTop: 8 }}>
         {pickDevice('monitor') ? `Монитор: ${pickDevice('monitor')!.name}` : 'Монитор не выбран'}

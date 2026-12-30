@@ -1,8 +1,9 @@
-import { db, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, saveWithAudit, upsertVitalTick, type CaseRec, type Drug, type DrugPhase } from '../db/db';
+import { db, assertGasCompatible, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, saveWithAudit, upsertVitalTick, type CaseRec, type Drug, type DrugPhase } from '../db/db';
 import type { DictItem } from '../core/dictation';
 import { casePatchFor, drugAdminNote, voiceValuesToTickPatch } from '../core/dictationApply';
 import { displayDrugName, isOffFormulary } from '../core/formulary';
 import { patchOpenCase } from './useCase';
+import { findTickAtMinute } from '../core/vision';
 
 export interface DictationSave {
   c: CaseRec;
@@ -17,6 +18,11 @@ export interface DictationSave {
  *  Справочник db.drugs при этом не пополняется. */
 export async function saveDictation(p: DictationSave): Promise<void> {
   const { c, items, at, phase } = p;
+  // Проверяем конфликт газа до записи препаратов и других данных диктовки.
+  if (p.vitals && (p.vitals.values.sevoPct != null || p.vitals.values.isoPct != null)) {
+    const ticks = await db.vitals.where('caseId').equals(c.id).toArray();
+    assertGasCompatible(findTickAtMinute(ticks, at), voiceValuesToTickPatch(p.vitals.values, p.vitals.mapManual));
+  }
   const { patch } = casePatchFor(c, items, at);
   if (Object.keys(patch).length) {
     if (!patchOpenCase(cur => casePatchFor(cur, items, at).patch)) {
