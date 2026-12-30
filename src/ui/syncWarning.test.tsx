@@ -59,11 +59,11 @@ async function enableSync() {
 }
 
 describe('предупреждение о несинхронизированных картах', () => {
-  it('при выключенной синхронизации видно в шапке и списке и ведёт в настройки синхронизации', async () => {
+  it('при выключенной синхронизации видно в шапке (в списке без повтора) и ведёт в настройки синхронизации', async () => {
     await mount(createElement(App));
     await until(() => header().includes(OFF));
     expect(header()).toContain(OFF);
-    expect(list()).toContain(OFF);
+    expect(list()).not.toContain(OFF);
     expect(header()).toContain('Сохранено на планшете');
     const action = [...el.querySelectorAll('.top button, .top a')].find(b => b.textContent?.includes(OFF) || b.parentElement?.textContent?.includes(OFF) && b.closest('.sync-warning'));
     expect(action).toBeTruthy();
@@ -89,10 +89,10 @@ describe('предупреждение о несинхронизированны
     await mount(createElement(App));
     await until(() => header().includes('Не отправлено карт:'));
     expect(header()).toContain('Не отправлено карт: 2');
-    expect(list()).toContain('Не отправлено карт: 2');
+    expect(list()).not.toContain('Не отправлено карт: 2');
     expect(header()).not.toContain(OFF);
     const warnings = [...el.querySelectorAll('.sync-warning')];
-    expect(warnings.length).toBe(2);
+    expect(warnings.length).toBe(1);
     for (const w of warnings) expect(w.classList.contains('stale')).toBe(false);
 
     await act(async () => {
@@ -113,7 +113,7 @@ describe('предупреждение о несинхронизированны
     await mount(createElement(App));
     await until(() => header().includes('Не отправлено карт: 1'));
     const warnings = [...el.querySelectorAll('.sync-warning')];
-    expect(warnings.length).toBe(2);
+    expect(warnings.length).toBe(1);
     for (const w of warnings) {
       expect(w.textContent).toContain('Не отправлено карт: 1');
       expect(w.classList.contains('stale')).toBe(true);

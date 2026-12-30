@@ -121,7 +121,7 @@ export function App() {
     {route.v === 'case' && cur && <TimerBar c={cur} onSaved={setSave} />}
     {route.v === 'case' && cur && <AsaReminder key={cur.id} c={cur} />}
     {route.v === 'case' && cur && dictating && <DictationSheet c={cur} onClose={() => setDictating(false)} onSaved={setSave} />}
-    {route.v === 'list' && <CaseList syncWarning={syncWarning} />}
+    {route.v === 'list' && <CaseList />}
     {route.v === 'icu' && <IcuImportScreen />}
     {route.v === 'settings' && <SettingsScreen onSaved={setSave} />}
     {route.v === 'case' && missing && <div className="main"><MissingCaseCard id={route.id} returnTo={`/case/${route.id}/${route.stage}`} /></div>}
@@ -137,12 +137,11 @@ export function App() {
   </div>;
 }
 
-function CaseList({ syncWarning }: { syncWarning: ReturnType<typeof useSyncWarning> }) {
+function CaseList() {
   const allMarks = useUnsavedMarks();
   const cases = useLiveQuery(() => db.cases.orderBy('updatedAt').reverse().filter(c => !c.deletedAt).toArray(), []);
   const create = async () => { const c = newCase(); await saveWithAudit(db.cases, 'Case', c, { caseId: c.id }); go(`/case/${c.id}/header`); };
   return <><div className="main">
-    <SyncWarning data={syncWarning} place="in-list" />
     <IcuInbox />
     {cases && cases.length === 0 && <div className="ph"><b>Карт пока нет</b><span className="muted">Нажмите «Новая карта», чтобы начать наркоз. Всё хранится на этом iPad.</span></div>}
     <div className="list">{cases?.map(c => <button key={c.id} className="card casecard" onClick={() => go(`/case/${c.id}/${c.stage === 'closed' ? 'recovery' : c.stage}`)}>
