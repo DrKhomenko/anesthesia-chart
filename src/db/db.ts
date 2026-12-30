@@ -4,7 +4,7 @@ import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalog
 import type { InfusionSegment } from '../core/infusions';
 import { DEFAULT_INFUSION_RATE_UNITS, infusionRateUnitsOf } from '../core/infusions';
 import type { DefaultGasSetting, GasChoice } from '../core/gas';
-import { normalizeDefaultGas } from '../core/gas';
+import { gasConflict, normalizeDefaultGas } from '../core/gas';
 import { DEFAULT_REMINDER_INTERVAL_MIN, normalizeReminderInterval } from '../core/reminder';
 import { DEFAULT_LOCAL_ANESTHETICS, type BlockGuidance, type BlockSide, type LocalAnestheticCat } from '../core/regional';
 import { ventModesOf } from '../core/ventModes';
@@ -581,14 +581,14 @@ export function lateEntryText(t: { lateEntry?: { savedAt: string; by: string } |
   return 'внесено позже · ' + hm + (t.lateEntry.by ? ' · ' + t.lateEntry.by : '');
 }
 
-export function assertGasCompatible(existing: VitalFields | undefined, patch: Partial<VitalFields>): void {
-  if (existing?.gas === 'none' && !patch.gas && (patch.sevoPct != null || patch.isoPct != null))
-    throw new Error('В этой минуте записано «Без газа». Откройте «+ Запись» и выберите газ. Запись не сохранена.');
+export function assertGasCompatible(existing: (VitalFields & { id?: string }) | undefined, patch: Partial<VitalFields>, confirmed?: string): void {
+  const conflict = gasConflict(existing, patch);
+  if (conflict && confirmed !== conflict.key) throw new Error(conflict.message + ' Запись не сохранена.');
 }
 
 export async function upsertVitalTick(opts: {
   caseId: string; at: Date | string; patch: Partial<VitalFields>;
-  database?: ChartDB; reason?: string | null;
+  database?: ChartDB; reason?: string | null; gasReplacement?: string;
 }): Promise<VitalTick> {
   const d = opts.database ?? db;
   const atIso = typeof opts.at === 'string' ? opts.at : opts.at.toISOString();
@@ -599,11 +599,11 @@ export async function upsertVitalTick(opts: {
     if (v != null && v !== '') (clean as Record<string, unknown>)[k] = v;
   }
   const hasAgent = clean.sevoPct != null || clean.isoPct != null;
-  if (clean.gas === 'none') {
-    if (hasAgent) throw new Error('Выбрано «Без газа», но указана концентрация газа. Запись не сохранена.');
-    clean.sevoPct = null; clean.isoPct = null;
-  } else {
-    assertGasCompatible(existing, clean);
+  if (clean.gas === 'none' && hasAgent) throw new Error('Выбрано «Без газа», но указана концентрация газа. Запись не сохранена.');
+  assertGasCompatible(existing, clean, opts.gasReplacement);
+  if (clean.gas === 'none') { clean.sevoPct = null; clean.isoPct = null; }
+  else if (existing?.gas === 'none' && !clean.gas && hasAgent) {
+    clean.gas = clean.sevoPct != null ? 'sevo' : 'iso';
   }
   const savedAt = new Date();
   const late = savedAt.getTime() - new Date(atIso).getTime() > 60 * 60000;

@@ -10,6 +10,10 @@ import { checkFieldsLabel, confirmFieldsLabel, doubtfulDrugCount, formatClock, i
 import { DictationReview, PhaseBar, hasDrugItems, mergeDictItem, type DrugDraft, type VitalHit } from './DictationReview';
 import { VoicePhrase } from './VoicePhrase';
 import { saveDictation } from './dictationSave';
+import { useGasConfirmation } from './GasConflictDialog';
+import { gasConflict } from '../core/gas';
+import { voiceValuesToTickPatch } from '../core/dictationApply';
+import { findTickAtMinute } from '../core/vision';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
 import { STAGES, type SaveState } from './App';
 import { Overlay } from './overlay';
@@ -41,6 +45,8 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
   const [phase, setPhase] = useState<DrugPhase>('maintenance');
   const [phaseTouched, setPhaseTouched] = useState(false);
   const [saving, setSaving] = useState(false);
+  const gasConfirmation = useGasConfirmation();
+  const savingRef = useRef(false);
   const startedAt = useRef<string | null>(null);
   const [at, setAt] = useState(() => new Date().toISOString());
   const [now, setNow] = useState(() => new Date());
@@ -113,15 +119,34 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
   ].filter(x => x.raw)) : [];
 
   const save = async () => {
-    if (!parsed || !canConfirm) return;
-    setSaving(true); onSaved('saving'); setErr('');
+    if (!parsed || !canConfirm || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true); setErr('');
+    const vitals = vitalKeys.length ? { values: parsed.values, mapManual: parsed.mapManual } : undefined;
     try {
-      await saveDictation({ c, items: keep, at, phase, vitals: vitalKeys.length ? { values: parsed.values, mapManual: parsed.mapManual } : undefined });
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-      return;
-    } finally { onSaved('saved'); setSaving(false); }
-    onClose();
+      let gasReplacement: string | undefined;
+      try {
+        if (vitals) {
+          const ticks = await db.vitals.where('caseId').equals(c.id).toArray();
+          const conflict = gasConflict(findTickAtMinute(ticks, at), voiceValuesToTickPatch(vitals.values, vitals.mapManual));
+          if (conflict) {
+            if (!await gasConfirmation.ask(conflict.message)) return;
+            gasReplacement = conflict.key;
+          }
+        }
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : String(e));
+        return;
+      }
+      onSaved('saving');
+      try {
+        await saveDictation({ c, items: keep, at, phase, vitals, gasReplacement });
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : String(e));
+        return;
+      } finally { onSaved('saved'); }
+      onClose();
+    } finally { savingRef.current = false; setSaving(false); }
   };
 
   return <Overlay className="ov center qe-ov" onClick={onClose}>
@@ -167,6 +192,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
           {doubtful > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful)}</button>}
           <button type="button" className="btn sec" onClick={() => setStep('input')}>Назад к тексту</button>
         </div>
+        {gasConfirmation.dialog}
       </>}
     </div>
   </Overlay>;

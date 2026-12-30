@@ -47,9 +47,9 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
       mergeNote: merge.existing ? `На ${fmtTime(merge.at)} уже есть запись — значения дополнят её.` : null,
     });
   };
-  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string) => {
+  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string, gasReplacement?: string) => {
     onSaved('saving');
-    await upsertVitalTick({ caseId: c.id, at, patch, reason: 'ручной ввод' });
+    await upsertVitalTick({ caseId: c.id, at, patch, reason: 'ручной ввод', gasReplacement });
     onSaved('saved');
     setQuick(null);
   };
@@ -125,7 +125,7 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
     <button className="btn sec" onClick={async () => { await flush(); go(`/case/${c.id}/print`); }}>Экспорт PDF</button>
     <button className="btn pri" onClick={async () => { update({ stage: c.stage === 'closed' ? 'recovery' : 'closed' }); await flush(); }}>{c.stage === 'closed' ? 'Открыть снова' : 'Закрыть карту'}</button>
   </div>
-  {quick && <QuickEntrySheet state={quick} onCancel={() => setQuick(null)} onConfirm={(p, at) => void saveQuickEntry(p, at)}
+  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onConfirm={(p, at, gasReplacement) => void saveQuickEntry(p, at, gasReplacement)}
     onGasChange={g => { update({ maintenanceGas: g }); setQuick(s => s ? { ...s, gas: g } : s); }} />}
   </>;
 }

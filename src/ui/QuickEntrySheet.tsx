@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogConc } from '../core/drugVolume';
-import type { CaseRec, DrugPhase, VitalFields } from '../db/db';
+import { db, type CaseRec, type DrugPhase, type VitalFields } from '../db/db';
+import { findTickAtMinute } from '../core/vision';
+import { useGasConfirmation } from './GasConflictDialog';
 import {
   applyKeypad, copyAllPrevious, emptyDraft, entryDraftToPatch, effectiveFieldValue,
   formatPrevious, isEntryOutOfRange, syncDraftMap, withGasField,
@@ -8,7 +10,7 @@ import {
 } from '../core/quickEntry';
 import { calcMap, fmt } from '../core/logic';
 import type { GasChoice, GasId } from '../core/gas';
-import { FIELD_TO_GAS, GAS_FIELD, GAS_RU } from '../core/gas';
+import { FIELD_TO_GAS, GAS_FIELD, GAS_RU, gasConflict } from '../core/gas';
 import { DEFAULT_VENT_MODES, modesForPicker } from '../core/ventModes';
 import { TimePicker } from './pickers';
 import { parseVoiceInput, VOICE_HINT, VOICE_PLACEHOLDER } from '../core/voiceParse';
@@ -44,10 +46,11 @@ export interface QuickDictation {
   save: (items: DictItem[], phase: DrugPhase, at: string) => Promise<void>;
 }
 
-export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dictation }: {
+export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChange, dictation }: {
   state: QuickEntryState;
+  caseId?: string;
   onCancel: () => void;
-  onConfirm: (patch: Partial<VitalFields>, at: string) => void;
+  onConfirm: (patch: Partial<VitalFields>, at: string, gasReplacement?: string) => void;
   onGasChange?: (gas: GasChoice) => void;
   dictation?: QuickDictation;
 }) {
@@ -83,6 +86,8 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   const dictStarted = useRef<string | null>(null);
   const voiceRef = useRef<HTMLTextAreaElement | null>(null);
   const needGas = !gas;
+  const [initialGas] = useState(() => state.gas ?? null);
+  const [gasChanged, setGasChanged] = useState(false);
   const [gasMissing, setGasMissing] = useState(false);
   const field = needGas ? null : (fields[idx] ?? fields[0]);
   const raw = field ? (draft[field.key] ?? '') : '';
@@ -113,12 +118,39 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     });
   };
   const skip = () => setIdx(i => Math.min(fields.length - 1, i + 1));
+  const gasConfirmation = useGasConfirmation();
+  const checkingGas = useRef(false);
+  const [gasSaveError, setGasSaveError] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const commitWith = (d: Record<string, string>, t: Record<string, FieldTouch>, man: boolean) => {
     if (!gas) { setGasMissing(true); return; }
-    savedRef.current = true; clearQeDraft(draftKey);
+    if (checkingGas.current) return;
     const patch = entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t });
     if (gas === 'none') { delete patch.sevoPct; delete patch.isoPct; }
-    onConfirm({ ...patch, gas }, at);
+    const entry = { ...patch, gas };
+    const finish = (confirmed?: string) => {
+      savedRef.current = true; clearQeDraft(draftKey);
+      if (confirmed !== undefined) onConfirm(entry, at, confirmed);
+      else onConfirm(entry, at);
+    };
+    if (!caseId) { finish(); return; }
+    checkingGas.current = true;
+    setGasSaveError('');
+    void (async () => {
+      try {
+        // Проверяем время, выбранное врачом в форме, непосредственно перед сохранением.
+        const existing = findTickAtMinute(await db.vitals.where('caseId').equals(caseId).toArray(), at);
+        if (!mounted.current) return;
+        const conflict = gasConflict(existing, entry);
+        if (conflict && !await gasConfirmation.ask(conflict.message)) return;
+        if (mounted.current) finish(conflict?.key);
+      } catch (e) {
+        if (mounted.current) setGasSaveError('Не сохранено: ' + (e instanceof Error ? e.message : String(e)));
+      } finally {
+        checkingGas.current = false;
+      }
+    })();
   };
   const commit = () => commitWith(draft, touch, mapManual);
   const next = () => { if (last) commit(); else skip(); };
@@ -150,6 +182,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
   };
   const switchGas = (g: GasChoice) => {
     setGas(g);
+    setGasChanged(true);
     setGasMissing(false);
     onGasChange?.(g);
     if (g === 'none') {
@@ -272,7 +305,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
     return () => window.removeEventListener('pagehide', onHide);
   }, []);
   const applyStored = (d: QeDraftData) => {
-    if (d.gas !== undefined) { setGas(d.gas); if (d.gas) onGasChange?.(d.gas); }
+    if (d.gas !== undefined) { setGas(d.gas); setGasChanged(true); if (d.gas) onGasChange?.(d.gas); }
     if (d.at) setAt(d.at);
     setIdx(d.idx ?? 0);
     if (d.gas === 'none') {
@@ -373,10 +406,14 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
       <div className="qe-gas">
         <span className="muted small">Газ</span>
         <div className="seg qe-gas-seg">
-          <button type="button" className={gas === 'sevo' ? 'on' : ''} onClick={() => switchGas('sevo')}>Sevo</button>
-          <button type="button" className={gas === 'iso' ? 'on' : ''} onClick={() => switchGas('iso')}>Iso</button>
-          <button type="button" className={gas === 'none' ? 'on' : ''} onClick={() => switchGas('none')}>Без газа</button>
+          <button type="button" aria-pressed={gas === 'sevo'} className={gas === 'sevo' ? 'on' : ''} onClick={() => switchGas('sevo')}>Sevo</button>
+          <button type="button" aria-pressed={gas === 'iso'} className={gas === 'iso' ? 'on' : ''} onClick={() => switchGas('iso')}>Iso</button>
+          <button type="button" aria-pressed={gas === 'none'} className={gas === 'none' ? 'on' : ''} onClick={() => switchGas('none')}>Без газа</button>
         </div>
+        {gas === 'none' && <div role="status" style={{ flex: '1 1 100%', color: 'var(--txt)', fontSize: 16, fontWeight: 600, borderLeft: '3px solid var(--txt)', paddingLeft: 10 }}>
+          Выбрано «Без газа»{initialGas === 'none' && !gasChanged ? ' — запомнено с прошлого выбора' : ''}. Если пациент на газе, выберите Sevo или Iso.
+        </div>}
+        {gasSaveError && <div role="alert" style={{ flex: '1 1 100%', color: 'var(--txt)' }}>{gasSaveError}</div>}
         {needGas && gasMissing && <div role="alert" ref={e => { e?.scrollIntoView?.({ block: 'nearest' }); }}
           style={{ flex: '1 1 100%', color: 'var(--txt)', fontWeight: 600, borderLeft: '3px solid var(--txt)', paddingLeft: 10 }}>
           Не сохранено: выберите газ — Sevo, Iso или «Без газа» — и снова нажмите «Сохранить».
@@ -437,6 +474,7 @@ export function QuickEntrySheet({ state, onCancel, onConfirm, onGasChange, dicta
               })}
             </div>}
       </div>}
+      {gasConfirmation.dialog}
       {!needGas && field && <div className="qe-nav">
         <button type="button" className="btn sec" onClick={clearAndNext}>не измерялось</button>
         <button type="button" className="btn pri" onClick={next}>Далее →</button>

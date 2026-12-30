@@ -57,3 +57,29 @@ export function gasColumnLabel(ticks: { gas?: GasChoice; sevoPct?: number | null
   if (hasI) return 'Iso';
   return preferred ? GAS_RU[preferred] : 'Газ';
 }
+
+type GasData = { id?: string; gas?: GasChoice; sevoPct?: number | null; isoPct?: number | null };
+
+function gasDescription(v: GasData): { text: string; count: number } {
+  const parts: string[] = [];
+  if (v.sevoPct != null) parts.push('Sevo ' + String(v.sevoPct).replace('.', ',') + '%');
+  if (v.isoPct != null) parts.push('Iso ' + String(v.isoPct).replace('.', ',') + '%');
+  if (!parts.length && (v.gas === 'sevo' || v.gas === 'iso')) parts.push(GAS_RU[v.gas]);
+  return { text: parts.join(' и '), count: parts.length };
+}
+
+/** Замена газа на «без газа» или обратно в той же минуте требует решения врача. */
+export function gasConflict(existing: GasData | undefined, patch: GasData): { message: string; key: string } | null {
+  if (!existing) return null;
+  let message: string | null = null;
+  if (patch.gas === 'none' && existing.gas !== 'none') {
+    const old = gasDescription(existing);
+    if (old.count) message = 'В эту минуту уже ' + (old.count > 1 ? 'записаны ' : 'записан ') + old.text + '. Заменить на «без газа»?';
+  } else if (existing.gas === 'none' && patch.gas !== 'none') {
+    const next = gasDescription(patch);
+    if (next.count) message = 'В эту минуту уже записано «без газа». Заменить на ' + next.text + '?';
+  }
+  if (!message) return null;
+  return { message, key: JSON.stringify([existing.id, existing.gas ?? null, existing.sevoPct ?? null, existing.isoPct ?? null,
+    patch.gas ?? null, patch.sevoPct ?? null, patch.isoPct ?? null]) };
+}

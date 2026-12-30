@@ -12,6 +12,7 @@ export interface DictationSave {
   phase: DrugPhase;
   /** Показатели из той же фразы (только если вызывающий экран сам их не пишет). */
   vitals?: { values: Record<string, string>; mapManual: boolean };
+  gasReplacement?: string;
 }
 
 /** Записывает выбранное: поля карты — через черновик открытой карты, препараты — строками введений, показатели — минутой.
@@ -19,9 +20,9 @@ export interface DictationSave {
 export async function saveDictation(p: DictationSave): Promise<void> {
   const { c, items, at, phase } = p;
   // Проверяем конфликт газа до записи препаратов и других данных диктовки.
-  if (p.vitals && (p.vitals.values.sevoPct != null || p.vitals.values.isoPct != null)) {
+  if (p.vitals) {
     const ticks = await db.vitals.where('caseId').equals(c.id).toArray();
-    assertGasCompatible(findTickAtMinute(ticks, at), voiceValuesToTickPatch(p.vitals.values, p.vitals.mapManual));
+    assertGasCompatible(findTickAtMinute(ticks, at), voiceValuesToTickPatch(p.vitals.values, p.vitals.mapManual), p.gasReplacement);
   }
   const { patch } = casePatchFor(c, items, at);
   if (Object.keys(patch).length) {
@@ -50,6 +51,6 @@ export async function saveDictation(p: DictationSave): Promise<void> {
     await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin(row, c.weightKg), { caseId: c.id, reason: 'голосом' });
   }
   if (p.vitals && Object.keys(p.vitals.values).length) {
-    await upsertVitalTick({ caseId: c.id, at, patch: voiceValuesToTickPatch(p.vitals.values, p.vitals.mapManual), reason: 'голосом' });
+    await upsertVitalTick({ caseId: c.id, at, patch: voiceValuesToTickPatch(p.vitals.values, p.vitals.mapManual), reason: 'голосом', gasReplacement: p.gasReplacement });
   }
 }

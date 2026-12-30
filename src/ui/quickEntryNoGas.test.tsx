@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { db, newCase, upsertVitalTick, type VitalFields } from '../db/db';
 import { entryFieldOrder } from '../core/quickEntry';
 import { buildSeries } from '../core/report';
-import { formatTickGas, gasColumnLabel, resolveCaseGas, type GasId } from '../core/gas';
+import { formatTickGas, gasColumnLabel, gasConflict, resolveCaseGas, type GasId } from '../core/gas';
 import { fmt } from '../core/logic';
 import { QuickEntrySheet, type QuickEntryState } from './QuickEntrySheet';
 import { PrintView } from './PrintView';
@@ -139,15 +139,18 @@ describe('«Без газа» в новой записи', () => {
 
   it('при дополнении той же минуты не оставляет одновременно «без газа» и концентрацию газа', async () => {
     await upsertVitalTick({ caseId: 'c-gas', at, patch: { sevoPct: 2, hr: 90 } });
-    const n = await upsertVitalTick({ caseId: 'c-gas', at, patch: { ...none, spo2: 99 } });
+    const nonePatch = { ...none, spo2: 99 };
+    const first = (await db.vitals.where('caseId').equals('c-gas').toArray())[0];
+    const n = await upsertVitalTick({ caseId: 'c-gas', at, patch: nonePatch, gasReplacement: gasConflict(first, nonePatch)!.key });
     expect(n).toMatchObject({ gas: 'none', hr: 90, spo2: 99 });
     expect(n.sevoPct ?? null).toBeNull();
 
     const c = (await db.cases.get('c-gas'))!;
-    await expect(saveDictation({ c, items: [], at, phase: 'maintenance', vitals: { values: { sevoPct: '2' }, mapManual: false } })).rejects.toThrow('В этой минуте записано «Без газа»');
+    await expect(saveDictation({ c, items: [], at, phase: 'maintenance', vitals: { values: { sevoPct: '2' }, mapManual: false } })).rejects.toThrow('В эту минуту уже записано «без газа»');
     expect(await db.vitals.get(n.id)).toEqual(n);
 
-    const sevo = await upsertVitalTick({ caseId: 'c-gas', at, patch: { gas: 'sevo', sevoPct: 1.8 } as Partial<VitalFields> });
+    const sevoPatch = { gas: 'sevo', sevoPct: 1.8 } as Partial<VitalFields>;
+    const sevo = await upsertVitalTick({ caseId: 'c-gas', at, patch: sevoPatch, gasReplacement: gasConflict(n, sevoPatch)!.key });
     expect(sevo).toMatchObject({ gas: 'sevo', sevoPct: 1.8 });
   });
 

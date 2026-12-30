@@ -282,9 +282,9 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     });
   };
 
-  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string) => {
+  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string, gasReplacement?: string) => {
     onSaved('saving');
-    const saved = await upsertVitalTick({ caseId: c.id, at, patch, reason: 'ручной ввод' });
+    const saved = await upsertVitalTick({ caseId: c.id, at, patch, reason: 'ручной ввод', gasReplacement });
     if (c.stage === 'header' || c.stage === 'premed' || c.stage === 'induction') update({ stage: 'maintenance' });
     onSaved('saved');
     setSelId(saved.id);
@@ -370,7 +370,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile('machine', f); }} />
   {align && <ScreenAlign src={align.dataUrl} initialQuad={align.initialQuad} onCancel={() => setAlign(null)} onConfirm={q => void afterAlign(q)} />}
   {confirm && <ConfirmReading state={confirm} onCancel={() => setConfirm(null)} onConfirm={(v, at) => void confirmSave(v, at)} />}
-  {quick && <QuickEntrySheet state={quick} onCancel={() => setQuick(null)} onConfirm={(p, at) => void saveQuickEntry(p, at)}
+  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onConfirm={(p, at, gasReplacement) => void saveQuickEntry(p, at, gasReplacement)}
     onGasChange={g => { update({ maintenanceGas: g }); setQuick(s => s ? { ...s, gas: g } : s); }}
     dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at) => { onSaved('saving'); await saveDictation({ c, items, phase, at }); onSaved('saved'); } }} />}
   </>;
