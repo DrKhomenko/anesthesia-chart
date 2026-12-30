@@ -1,4 +1,4 @@
-import { db, saveWithAudit, type CaseRec, type DrugAdmin } from '../db/db';
+import { db, recalcAdmin, saveWithAudit, type CaseRec, type DrugAdmin } from '../db/db';
 import { clearWriteFailures, dropMark, readPath, unsavedMarks, writePath, type UnsavedMark } from './unsaved';
 import { applyCommittedCase, serializeCaseWrites } from './useCase';
 
@@ -23,7 +23,10 @@ export async function retryUnsavedMark(mark: UnsavedMark): Promise<void> {
   if (mark.entityType === 'DrugAdmin' && mark.payload) {
     const stored = mark.entityId ? await db.drugAdmins.get(mark.entityId) : undefined;
     const path = mark.path || mark.field;
-    const row = stored && path ? writePath(stored, path, mark.value) : mark.payload as DrugAdmin;
+    let row = stored && path ? writePath(stored, path, mark.value) : mark.payload as DrugAdmin;
+    // Доза, единицы, концентрация и вес связаны: мг и мл пересчитываем, как при обычной правке.
+    const c = await db.cases.get(row.caseId);
+    row = recalcAdmin(row, c?.weightKg || row.weightKgUsed);
     await saveWithAudit(db.drugAdmins, 'DrugAdmin', row, { caseId: row.caseId });
   }
 }

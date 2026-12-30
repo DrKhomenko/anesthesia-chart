@@ -248,7 +248,7 @@ const FIELD_RU: Record<string, string> = {
   spo2: 'сатурация, %',
 };
 
-const SKIP_PATH = new Set(['updatedAt', 'version', 'syncState', 'deviceId', 'savedDraftIds', 'weightConfirmedAt', 'createdAt', 'id', 'draftId', 'totalMg', 'volumeMl', 'weightKgUsed', 'concentration', 'concUnit', 'doseUnit']);
+const SKIP_PATH = new Set(['updatedAt', 'version', 'syncState', 'deviceId', 'savedDraftIds', 'weightConfirmedAt', 'createdAt', 'id', 'draftId', 'totalMg', 'volumeMl', 'weightKgUsed']);
 
 const STAGE_RU: Record<string, string> = { header: 'шапка', premed: 'премедикация', induction: 'индукция', maintenance: 'поддержание', recovery: 'пробуждение', closed: 'закрыта' };
 const TRANSFER_RU: Record<string, string> = { ward: 'стационар', icu: 'ОРИТ', home: 'домой' };

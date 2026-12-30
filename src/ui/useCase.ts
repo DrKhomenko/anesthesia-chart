@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { db, saveWithAudit, type CaseRec } from '../db/db';
 import { runSync } from '../sync/run';
 import { hasTimes } from '../core/icuLink';
-import { beginWrite, endWrite, rememberCaseFields, setDraftUnsaved } from './unsaved';
+import { beginWrite, endWrite, flattenLeaves, rememberCaseFields, setDraftUnsaved, unsavedMarks, writePath } from './unsaved';
 
 /** Текущий сброс черновика открытой карты — чтобы уйти к списку, не потеряв правку за последние 400 мс. */
 let flusher: (() => Promise<void>) | null = null;
@@ -59,6 +59,8 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef<CaseRec | null>(null);
   const dirtyFields = useRef<Record<string, unknown>>({});
+  /** Только листья, которые врач изменил в этой вкладке: пишем их поверх свежей записи базы. */
+  const dirtyLeaves = useRef<Record<string, unknown>>({});
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   useEffect(() => { db.cases.get(id).then(r => { if (r) { latest.current = r; setC(r); } }); }, [id]);
@@ -73,15 +75,26 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
         const current = latest.current!;
         const stored = await db.cases.get(current.id);
         const ids = stored?.savedDraftIds ? [...new Set([...stored.savedDraftIds, ...(current.savedDraftIds ?? [])])] : current.savedDraftIds;
-        return saveWithAudit(db.cases, 'Case', ids ? { ...current, savedDraftIds: ids } : current, { caseId: current.id });
+        let base: CaseRec = stored ?? current;
+        for (const [path, value] of Object.entries(dirtyLeaves.current)) base = writePath(base, path, value);
+        return saveWithAudit(db.cases, 'Case', ids ? { ...base, savedDraftIds: ids } : base, { caseId: current.id });
       });
     } catch (e) {
       endWrite(token, false);
       throw e;
     }
     endWrite(token, true);
-    latest.current = { ...latest.current, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
-    if (!timer.current) dirtyFields.current = {};
+    if (!timer.current) { dirtyFields.current = {}; dirtyLeaves.current = {}; }
+    // Экран подтягивает свежую запись базы; свои ещё не записанные правки и отметки остаются сверху.
+    let shown: CaseRec = saved;
+    for (const [path, value] of Object.entries(dirtyLeaves.current)) shown = writePath(shown, path, value);
+    for (const m of unsavedMarks()) {
+      if (m.legacy || m.entityType !== 'Case' || m.caseId !== id) continue;
+      const path = m.path || m.field;
+      if (path) shown = writePath(shown, path, m.value);
+    }
+    latest.current = shown;
+    setC(shown);
     onSavedRef.current('saved');
     // Связанная с ОРИТ карта: отмеченное время анестезии уходит в лист ОРИТ сразу, не дожидаясь минутного цикла.
     if (saved.icuLink && hasTimes(saved)) void runSync();
@@ -114,6 +127,11 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
     const before = latest.current;
     latest.current = { ...latest.current, ...patch }; setC(latest.current); onSaved('saving');
     dirtyFields.current = { ...dirtyFields.current, ...(patch as Record<string, unknown>) };
+    const prevLeaves = flattenLeaves(before);
+    const nextLeaves = flattenLeaves(latest.current);
+    for (const path of Object.keys(flattenLeaves(patch))) {
+      if (JSON.stringify(prevLeaves[path] ?? null) !== JSON.stringify(nextLeaves[path] ?? null)) dirtyLeaves.current[path] = nextLeaves[path];
+    }
     rememberCaseFields(id, patch as Record<string, unknown>, before as unknown as Record<string, unknown>, before.patientName);
     window.clearTimeout(timer.current); timer.current = window.setTimeout(() => { void flushRef.current(); }, 400);
   };

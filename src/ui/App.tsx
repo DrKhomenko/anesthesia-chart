@@ -64,7 +64,7 @@ export function App() {
   const allMarks = useUnsavedMarks();
   const quota = useQuotaMessage();
   const caseId = route.v === 'case' ? route.id : '';
-  const marks = allMarks.filter(m => !m.legacy && route.v === 'case' && m.caseId === caseId);
+  const marks = allMarks.filter(m => !m.legacy && ((route.v === 'case' && m.caseId === caseId) || (route.v === 'settings' && !m.caseId)));
   const legacy = allMarks.filter(m => m.legacy && (route.v !== 'case' || !m.caseId || m.caseId === caseId)).filter((m, i, arr) => arr.findIndex(x => (x.caseId || x.key) === (m.caseId || m.key)) === i);
   useEffect(() => { scanStoredDrafts(); scanJournal(); return listenUnsavedStorage(); }, []);
   const [dictating, setDictating] = useState(false);
