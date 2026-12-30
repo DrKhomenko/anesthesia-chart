@@ -191,10 +191,12 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
         await saveDictation({ c, items: keep, at, phase, vitals, gasReplacement, draftId: dictDraftId.current });
       } catch (e) {
         writeDictDraft();
-        const detail = userError(e) + '.';
+        onSaved('failed');
+        const msg = userError(e); const detail = /[.?!…]$/.test(msg) ? msg : msg + '.';
         setErr('Не сохранено: ' + detail + ' Текст диктовки остался в форме.');
         return;
-      } finally { onSaved('saved'); }
+      }
+      onSaved('saved');
       dictSaved.current = true;
       try { localStorage.removeItem(dictDraftKey); } catch { /* ignore */ }
       onClose();

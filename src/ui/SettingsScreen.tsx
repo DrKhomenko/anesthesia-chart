@@ -1,6 +1,6 @@
 import { PushSection } from './PushSection';
 import { IcuStaffPick } from './IcuStaffPick';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, saveWithAudit, softDelete, addBreed, addDrugToFormulary, CLINIC_SETTINGS_ID, type Drug, type RouteRu, type ThresholdRec, type WeightRuleRec, type ExamLabLimitRec, type Breed } from '../db/db';
 import { PARAM_RU, PARAMS, parseNum, fmt, EXAM_LAB_PARAMS, type ConcUnit, type DoseUnit, type Species } from '../core/logic';
@@ -54,6 +54,11 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   };
   const setTh = (t: ThresholdRec, k: 'low' | 'high', v: number | null) => save(() => saveWithAudit(db.thresholds, 'AlarmThreshold', { ...t, [k]: v, isDefaultFromPaperChart: false }));
   const setW = (w: WeightRuleRec, k: 'minKg' | 'maxKg', v: number | null) => save(() => saveWithAudit(db.weightRules, 'WeightSanityRule', { ...w, [k]: v }));
+  const limErrCount = Object.keys(limErrors).length; const hadLimErr = useRef(false);
+  useEffect(() => { // индикатор честен, пока хоть один предел не сохранён
+    if (limErrCount > 0) { hadLimErr.current = true; onSaved('failed'); }
+    else if (hadLimErr.current) { hadLimErr.current = false; onSaved('saved'); }
+  }, [limErrCount, onSaved]);
   const dropLimErr = (key: string) => setLimErrors(prev => { if (!(key in prev)) return prev; const next = { ...prev }; delete next[key]; return next; });
   const setLim = async (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null): Promise<void> => {
     const key = t.id + ':' + k;

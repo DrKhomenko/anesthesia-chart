@@ -159,6 +159,29 @@ describe('сообщения об ошибках сохранения', () => {
     expect((await db.examLabLimits.get('lim'))?.low).toBe(7);
   });
 
+  it('индикатор остаётся «Не сохранено», пока не сохранён хотя бы один предел', async () => {
+    await db.examLabLimits.put({ ...meta(), id: 'lim', species: 'dog', parameter: 'hr', low: null, high: null });
+    await db.clinicSettings.put({ ...meta(), id: 'clinic', examLabLimitsApprovedAt: new Date().toISOString() } as ClinicSettings);
+    await render(createElement(SettingsScreen, { onSaved }));
+    const cells = () => [...([...document.querySelectorAll('table')].find(t => t.previousElementSibling?.textContent === 'Физикальные показатели')?.querySelectorAll<HTMLInputElement>('tbody tr td input') ?? [])];
+    await waitFor(() => cells().length >= 2);
+    const [lo, hi] = cells();
+    failing = true;
+    await input(lo, '7'); await act(async () => { lo.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await waitFor(() => alertText().includes('минимум'));
+    await input(hi, '9'); await act(async () => { hi.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await waitFor(() => alertText().includes('максимум'));
+    failing = false;
+    await act(async () => { lo.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    await waitFor(() => !alertText().includes('минимум'));
+    await tick();
+    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('failed');
+    await input(hi, '');
+    await tick();
+    expect(alertText()).not.toContain('Не сохранено');
+    expect(onSaved.mock.calls.at(-1)?.[0]).toBe('saved');
+  });
+
   it('после очистки поля старый повтор предела не записывает прежнее значение', async () => {
     await db.examLabLimits.put({ ...meta(), id: 'lim', species: 'dog', parameter: 'hr', low: null, high: null });
     await db.clinicSettings.put({ ...meta(), id: 'clinic', examLabLimitsApprovedAt: new Date().toISOString() } as ClinicSettings);
