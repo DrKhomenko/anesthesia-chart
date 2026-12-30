@@ -14,14 +14,15 @@ import { AnesthesiaSettingsSection } from './AnesthesiaSettingsSection';
 import { SyncSection } from './SyncSection';
 import { BrandAbout } from './brand';
 import { INITIALS_REQUIRED, addedByCaption, initialsOk } from '../core/drugAdded';
+import { clearLimitDraft, hasUnsavedLimits, readLimitDraft, setDraftUnsaved, useUnsavedState, writeLimitDraft } from './unsaved';
 
 const ROUTES: RouteRu[] = ['в/в', 'в/м', 'п/к', 'внутрь', 'ингаляционно'];
 const CONC: Record<ConcUnit, string> = { 'mg/ml': 'мг/мл', 'mcg/ml': 'мкг/мл', percent: '%' };
 const DOSE: Record<DoseUnit, string> = { 'mg/kg': 'мг/кг', 'mcg/kg': 'мкг/кг' };
 const num = (v: string) => { const n = parseNum(v); return v.trim() === '' ? null : Number.isFinite(n) ? n : undefined; };
 
-function NumCell({ value, onSave, onEdit }: { value: number | null; onSave: (v: number | null) => void; onEdit?: (v: number | null | undefined) => void }) {
-  const [t, setT] = useState(value == null ? '' : fmt(value, 3)); const n = num(t);
+function NumCell({ value, onSave, onEdit, draft }: { value: number | null; onSave: (v: number | null) => void; onEdit?: (v: number | null | undefined) => void; draft?: string | null }) {
+  const [t, setT] = useState(draft ?? (value == null ? '' : fmt(value, 3))); const n = num(t);
   return <input className="tin" inputMode="decimal" value={t} placeholder="не задано" style={n === undefined ? { boxShadow: 'inset 0 0 0 2px #ff453a' } : undefined}
     onChange={e => { setT(e.target.value); onEdit?.(num(e.target.value)); }} onBlur={() => { if (n !== undefined && n !== value) onSave(n); }} />;
 }
@@ -42,14 +43,33 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   const minN = num(f.minDose); const maxN = num(f.maxDose);
   const canAdd = f.name.trim() !== '' && concN !== undefined && (concN == null || concN > 0) && minN !== undefined && maxN !== undefined && initialsOk(drugBy);
   const unsavedLims = useRef(0);
-  const save = async (fn: () => Promise<unknown>) => { onSaved('saving'); await fn(); onSaved(unsavedLims.current > 0 ? 'failed' : 'saved'); };
+  useUnsavedState();
+  const save = async (fn: () => Promise<unknown>) => {
+    onSaved('saving');
+    try { await fn(); }
+    catch (e) { onSaved('failed'); throw e; }
+    onSaved(unsavedLims.current > 0 || hasUnsavedLimits() ? 'failed' : 'saved');
+  };
   const [limErrors, setLimErrors] = useState<Record<string, { message: string; retry: (() => Promise<void>) | null }>>({});
   const addDrug = async () => {
     if (!initialsOk(drugBy)) { setDrugErr(INITIALS_REQUIRED); return; }
     onSaved('saving');
-    const r = await addDrugToFormulary({ name: f.name, genericName: f.genericName, concentration: concN ?? null, concentrationUnit: f.concUnit, doseUnit: f.doseUnit, minDose: minN ?? null, maxDose: maxN ?? null, route: f.route, isControlled: f.controlled, addedBy: drugBy });
-    onSaved('saved');
-    if (!r.ok) { setDrugErr(r.reason === 'no_initials' ? INITIALS_REQUIRED : r.reason === 'duplicate' ? `«${r.existingName ?? f.name.trim()}» уже есть в справочнике` : 'Укажите название препарата'); return; }
+    let r;
+    try {
+      r = await addDrugToFormulary({ name: f.name, genericName: f.genericName, concentration: concN ?? null, concentrationUnit: f.concUnit, doseUnit: f.doseUnit, minDose: minN ?? null, maxDose: maxN ?? null, route: f.route, isControlled: f.controlled, addedBy: drugBy });
+    } catch (e) {
+      onSaved('failed');
+      setDrugErr(saveErrorText(e));
+      return;
+    }
+    if (!r.ok) {
+      setDraftUnsaved('reject:drug', true, 'Препарат не добавлен.');
+      onSaved('failed');
+      setDrugErr(r.reason === 'no_initials' ? INITIALS_REQUIRED : r.reason === 'duplicate' ? `«${r.existingName ?? f.name.trim()}» уже есть в справочнике` : 'Укажите название препарата');
+      return;
+    }
+    setDraftUnsaved('reject:drug', false);
+    onSaved(unsavedLims.current > 0 || hasUnsavedLimits() ? 'failed' : 'saved');
     setDrugErr('');
     setF({ ...f, name: '', genericName: '', conc: '', controlled: false, minDose: '', maxDose: '' });
   };
@@ -60,11 +80,25 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
     if (limErrCount > 0) { hadLimErr.current = true; onSaved('failed'); }
     else if (hadLimErr.current) { hadLimErr.current = false; onSaved('saved'); }
   }, [limErrCount, onSaved]);
+  const restoredLims = useRef(false);
+  useEffect(() => {
+    if (restoredLims.current || limits.length === 0) return;
+    restoredLims.current = true;
+    const next: Record<string, { message: string; retry: (() => Promise<void>) | null }> = {};
+    for (const t of limits) for (const k of ['low', 'high'] as const) {
+      const raw = readLimitDraft(t.id, k);
+      if (raw == null) continue;
+      const n = num(raw);
+      next[t.id + ':' + k] = { message: 'Предел не сохранён. Значение осталось в поле.', retry: n === undefined ? null : () => setLim(t, k, n) };
+    }
+    if (Object.keys(next).length) setLimErrors(prev => ({ ...next, ...prev }));
+  }, [limits]);
   const dropLimErr = (key: string) => setLimErrors(prev => { if (!(key in prev)) return prev; const next = { ...prev }; delete next[key]; return next; });
   // Правка поля после сбоя: совпало с базой — ошибки нет; иначе повтор сохраняет то, что сейчас в поле.
   const editLim = (t: ExamLabLimitRec, k: 'low' | 'high', n: number | null | undefined) => {
     const key = t.id + ':' + k;
-    if (n === t[k]) { dropLimErr(key); return; }
+    if (n === t[k]) { dropLimErr(key); clearLimitDraft(t.id, k); return; }
+    writeLimitDraft(t.id, k, n === undefined ? 'abc' : n == null ? '' : String(n));
     setLimErrors(prev => key in prev ? { ...prev, [key]: { ...prev[key], retry: n === undefined ? null : () => setLim(t, k, n) } } : prev);
   };
   const setLim = async (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null): Promise<void> => {
@@ -76,20 +110,30 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
         const cur = await db.clinicSettings.get(CLINIC_SETTINGS_ID);
         if (cur?.examLabLimitsApprovedAt) await saveWithAudit(db.clinicSettings, 'ClinicSettings', { ...cur, examLabLimitsApprovedAt: null });
       }));
-      setLimErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
+      const kept = readLimitDraft(t.id, k);
+      const savedText = v == null ? '' : String(v);
+      if (kept == null || kept === savedText) {
+        clearLimitDraft(t.id, k);
+        setLimErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
+      }
     } catch (e) {
       onSaved('failed');
       const message = saveErrorText(e);
+      const keptFail = readLimitDraft(t.id, k);
+      if (keptFail == null || keptFail === (v == null ? '' : String(v))) writeLimitDraft(t.id, k, v == null ? '' : String(v));
       setLimErrors(prev => ({ ...prev, [key]: { message, retry: () => setLim(t, k, v) } }));
     }
   };
-  const approve = () => save(async () => {
+  const approve = () => {
+    if (hasUnsavedLimits() || Object.keys(limErrors).length) return;
+    return save(async () => {
     const name = (by || stamp?.examLabLimitsApprovedBy || '').trim();
     if (!name) return;
     const cur = stamp ?? { ...(await db.clinicSettings.get(CLINIC_SETTINGS_ID))! };
     await saveWithAudit(db.clinicSettings, 'ClinicSettings', { ...cur, examLabLimitsApprovedBy: name, examLabLimitsApprovedAt: new Date().toISOString() });
     setBy('');
-  });
+    });
+  };
   const get = (s: Species, p: string) => th.find(t => t.species === s && t.parameter === p);
   const getL = (s: Species, p: string) => limits.find(t => t.species === s && t.parameter === p);
   const setDrugNum = (d: Drug, k: 'minDose' | 'maxDose' | 'defaultConcentration' | 'repeatIntervalMin', v: number | null) => save(() => saveWithAudit(db.drugs, 'Drug', { ...d, [k]: v }));
@@ -143,8 +187,8 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
             <div className="row">
               <label className="field" style={{ flex: 1 }}><span className="fl">Новая порода</span>
                 <input value={bn[s]} placeholder="название" onChange={e => setBn({ ...bn, [s]: e.target.value })}
-                  onKeyDown={e => { if (e.key === 'Enter' && bn[s].trim()) void save(async () => { const r = await addBreed(s, bn[s]); if (r.ok) setBn({ ...bn, [s]: '' }); }); }} /></label>
-              <button className="btn sm pri" disabled={!bn[s].trim()} onClick={() => void save(async () => { const r = await addBreed(s, bn[s]); if (r.ok) setBn({ ...bn, [s]: '' }); })}>+</button>
+                  onKeyDown={e => { if (e.key === 'Enter' && bn[s].trim()) void save(async () => { const r = await addBreed(s, bn[s]); if (r.ok) { setDraftUnsaved('reject:breed:' + s, false); setBn({ ...bn, [s]: '' }); } else { setDraftUnsaved('reject:breed:' + s, true, 'Порода не добавлена.'); onSaved('failed'); } }); }} /></label>
+              <button className="btn sm pri" disabled={!bn[s].trim()} onClick={() => void save(async () => { const r = await addBreed(s, bn[s]); if (r.ok) { setDraftUnsaved('reject:breed:' + s, false); setBn({ ...bn, [s]: '' }); } else { setDraftUnsaved('reject:breed:' + s, true, 'Порода не добавлена.'); onSaved('failed'); } })}>+</button>
             </div>
           </div>)}
         </div>
@@ -170,7 +214,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <label className="field" style={{ flex: 1, minWidth: 220 }}><span className="fl">Утверждено: ФИО</span>
           <input value={by || stamp?.examLabLimitsApprovedBy || ''} placeholder="фамилия, инициалы" onChange={e => setBy(e.target.value)} /></label>
-        <button className="btn sm pri" disabled={!(by || stamp?.examLabLimitsApprovedBy || '').trim()} onClick={approve}>Утвердить сегодня</button>
+        <button className="btn sm pri" disabled={!(by || stamp?.examLabLimitsApprovedBy || '').trim() || hasUnsavedLimits() || limErrCount > 0} onClick={approve}>Утвердить сегодня</button>
       </div>
       {stamp?.examLabLimitsApprovedAt
         ? <div className="note">Утверждено: {stamp.examLabLimitsApprovedBy} · {new Date(stamp.examLabLimitsApprovedAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}. После правки лимитов утверждение нужно повторить.</div>
@@ -189,7 +233,7 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
       <div className="muted" style={{ fontWeight: 600, marginBottom: 6 }}>{group === 'physical' ? 'Физикальные показатели' : 'Лабораторные показатели'}</div>
       <table className="t"><thead><tr><th>Показатель</th><th>Собака мин</th><th>Собака макс</th><th>Кошка мин</th><th>Кошка макс</th></tr></thead><tbody>
         {EXAM_LAB_PARAMS.filter(p => p.group === group).map(p => <tr key={p.key}><td className="l">{p.label} <span className="muted small">{p.unit}</span></td>
-          {(['dog', 'cat'] as Species[]).flatMap(s => { const t = getL(s, p.key); return t ? [<td key={s + 'l'}><NumCell value={t.low} onEdit={n => editLim(t, 'low', n)} onSave={v => setLim(t, 'low', v)} /></td>, <td key={s + 'h'}><NumCell value={t.high} onEdit={n => editLim(t, 'high', n)} onSave={v => setLim(t, 'high', v)} /></td>] : []; })}
+          {(['dog', 'cat'] as Species[]).flatMap(s => { const t = getL(s, p.key); return t ? [<td key={s + 'l'}><NumCell value={t.low} draft={readLimitDraft(t.id, 'low')} onEdit={n => editLim(t, 'low', n)} onSave={v => setLim(t, 'low', v)} /></td>, <td key={s + 'h'}><NumCell value={t.high} draft={readLimitDraft(t.id, 'high')} onEdit={n => editLim(t, 'high', n)} onSave={v => setLim(t, 'high', v)} /></td>] : []; })}
         </tr>)}</tbody></table>
     </div>)}
     <div className="muted small">Пусто = «не настроено»: в шапке карты значение не блокируется, только подписывается. Лимит веса здесь — клинический; отдельно выше задаются рамки для ловли опечаток.</div>

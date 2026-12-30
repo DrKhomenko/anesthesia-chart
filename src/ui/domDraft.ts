@@ -1,3 +1,4 @@
+import { clearDraftWriteError, noteDraftWriteError, setDraftUnsaved } from './unsaved';
 /**
  * Черновики форм ввода (наркозная карта).
  * Всё, что вводится в листе (поля, выбранные кнопки-чипы), сразу пишется в localStorage этого устройства.
@@ -162,11 +163,19 @@ export function readDraft(key: string): DomDraft | null {
 }
 
 export function writeDraft(key: string, d: DomDraft): void {
-  try { localStorage.setItem(DRAFT_PREFIX + key, JSON.stringify(d)); } catch { /* хранилище недоступно — черновик не сохранится, работа не ломается */ }
+  const storeKey = DRAFT_PREFIX + key;
+  try {
+    localStorage.setItem(storeKey, JSON.stringify(d));
+    clearDraftWriteError(storeKey);
+  } catch { noteDraftWriteError(storeKey); }
+  setDraftUnsaved(storeKey, true, 'Есть несохранённый черновик формы.');
 }
 
 export function removeDraft(key: string): void {
-  try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
+  const storeKey = DRAFT_PREFIX + key;
+  try { localStorage.removeItem(storeKey); } catch { /* ignore */ }
+  setDraftUnsaved(storeKey, false);
+  clearDraftWriteError(storeKey);
 }
 
 export function listDrafts(scope: string): { key: string; t: number }[] {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { trackWrite } from './unsaved';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   db, meta, now, repeatDrugAdmin, saveWithAudit, type CaseRec, type CaseTimer, type DrugAdmin,
@@ -95,7 +96,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
     const iso = now();
     onSaved('saving');
     try {
-    await db.transaction('rw', db.caseTimers, db.audit, async () => {
+    await trackWrite('timer-replace:' + admin.id, () => db.transaction('rw', db.caseTimers, db.audit, async () => {
       const existing = liveTimers(await db.caseTimers.where('caseId').equals(c.id).toArray())
         .filter(t => t.kind === 'repeat' && t.drugId === admin.drugId);
       for (const t of existing) await saveWithAudit(db.caseTimers, 'CaseTimer', stopTimer(t, iso), { caseId: c.id });
@@ -105,7 +106,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
         dueAt: dueAtFrom(from || iso, interval), startedAt: from || iso, status: 'running',
       };
       await saveWithAudit(db.caseTimers, 'CaseTimer', rec, { caseId: c.id });
-    });
+    }));
     } catch (e) {
       onSaved('failed');
       setGiveError(saveErrorText(e));
@@ -138,7 +139,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
     // Один и тот же срок таймера может дать только одно введение препарата.
     const draftId = 'timer:' + JSON.stringify([t.id, t.startedAt, t.dueAt, t.drugAdminId ?? null]);
     try {
-      const written = await db.transaction('rw', db.drugAdmins, db.caseTimers, db.audit, async () => {
+      const written = await trackWrite('timer-give:' + draftId, () => db.transaction('rw', db.drugAdmins, db.caseTimers, db.audit, async () => {
         if (await db.drugAdmins.get(draftId)) return false;
         const currentTimer = await db.caseTimers.get(t.id);
         if (!currentTimer || currentTimer.deletedAt || currentTimer.status === 'stopped') return false;
@@ -154,7 +155,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
         const saved = await saveWithAudit(db.drugAdmins, 'DrugAdmin', next, { caseId: c.id, reason: 'таймер: ввёл' });
         await saveWithAudit(db.caseTimers, 'CaseTimer', restartRepeat(currentTimer, saved.givenAt, { drugAdminId: saved.id }), { caseId: c.id });
         return true;
-      });
+      }));
       setGiveError('');
       if (written) onSaved('saved');
     } catch (e) {

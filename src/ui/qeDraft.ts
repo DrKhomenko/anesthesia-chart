@@ -2,6 +2,7 @@ import type { GasChoice } from '../core/gas';
 import type { DrugPhase } from '../db/db';
 import type { FieldTouch } from '../core/quickEntry';
 import type { DrugDraft } from './DictationReview';
+import { clearDraftWriteError, noteDraftWriteError, setDraftUnsaved } from './unsaved';
 
 const PREFIX = 'anes.draft.';
 const MAX_AGE_MS = 3 * 24 * 3600 * 1000;
@@ -33,10 +34,18 @@ export function readQeDraft(key: string): { t: number; data: QeDraftData } | nul
   } catch { return null; }
 }
 export function writeQeDraft(key: string, data: QeDraftData): void {
-  try { localStorage.setItem(PREFIX + key, JSON.stringify({ t: Date.now(), data })); } catch { /* ignore */ }
+  const storeKey = PREFIX + key;
+  try {
+    localStorage.setItem(storeKey, JSON.stringify({ t: Date.now(), data }));
+    clearDraftWriteError(storeKey);
+  } catch { noteDraftWriteError(storeKey); }
+  setDraftUnsaved(storeKey, !isQeDraftEmpty(data), 'Есть несохранённый черновик «+ Запись».');
 }
 export function clearQeDraft(key: string): void {
-  try { localStorage.removeItem(PREFIX + key); } catch { /* ignore */ }
+  const storeKey = PREFIX + key;
+  try { localStorage.removeItem(storeKey); } catch { /* ignore */ }
+  setDraftUnsaved(storeKey, false);
+  clearDraftWriteError(storeKey);
 }
 export function isQeDraftEmpty(d: QeDraftData): boolean {
   const touched = Object.values(d.touch ?? {}).some(t => t === 'edited' || t === 'cleared');

@@ -10,6 +10,7 @@ import { checkFieldsLabel, confirmFieldsLabel, doubtfulDrugCount, formatClock, i
 import { DictationReview, PhaseBar, hasDrugItems, mergeDictItem, type DrugDraft, type VitalHit } from './DictationReview';
 import { VoicePhrase } from './VoicePhrase';
 import { saveDictation } from './dictationSave';
+import { clearDraftWriteError, noteDraftWriteError, setDraftUnsaved } from './unsaved';
 import { useGasConfirmation } from './GasConflictDialog';
 import { gasConflict } from '../core/gas';
 import { voiceValuesToTickPatch } from '../core/dictationApply';
@@ -78,7 +79,9 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
     try {
       if (text.trim()) localStorage.setItem(dictDraftKey, JSON.stringify(dictSnapshot()));
       else localStorage.removeItem(dictDraftKey);
-    } catch { /* форма остаётся открытой */ }
+      clearDraftWriteError(dictDraftKey);
+    } catch { noteDraftWriteError(dictDraftKey); }
+    setDraftUnsaved(dictDraftKey, !!text.trim(), 'Есть несохранённый черновик диктовки.');
   };
   const dictRestored = useRef(false);
   useEffect(() => {
@@ -199,6 +202,8 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
       onSaved('saved');
       dictSaved.current = true;
       try { localStorage.removeItem(dictDraftKey); } catch { /* ignore */ }
+      setDraftUnsaved(dictDraftKey, false);
+      clearDraftWriteError(dictDraftKey);
       onClose();
     } finally { savingRef.current = false; setSaving(false); }
   };

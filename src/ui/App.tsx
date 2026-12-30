@@ -16,6 +16,7 @@ import { TimerBar } from './TimerBar';
 import { installReminderAudioUnlock } from './reminderAudio';
 import { requestTimerStart } from './timerStart';
 import { DictationSheet } from './DictationSheet';
+import { scanStoredDrafts, useUnsavedNotes, useUnsavedState } from './unsaved';
 import { BrandMark } from './brand';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
@@ -56,7 +57,10 @@ export function subtitle(c: CaseRec) {
 
 export function App() {
   const [route, setRoute] = useState<Route>(parseHash());
-  const [save, setSave] = useState<SaveState>('saved');
+  const [, setSave] = useState<SaveState>('saved');
+  const save = useUnsavedState();
+  const unsavedNote = useUnsavedNotes();
+  useEffect(() => { scanStoredDrafts(); }, []);
   const [dictating, setDictating] = useState(false);
   const online = useOnline(); const now = useClock();
   const sync = useSyncLoop(online);
@@ -82,7 +86,8 @@ export function App() {
       {route.v === 'case' ? <nav className="steps">{STAGES.map((s, i) =>
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
         : <div style={{ marginLeft: 'auto' }} />}
-      {!(route.v === 'case' && !cur) && <div className={`pill ${save === 'saved' ? 'ok' : 'wait'}`}><i /><span className="pill-full">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете'}</span><span className="pill-short">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено'}</span></div>}
+      {!(route.v === 'case' && !cur) && <div title={unsavedNote || undefined} className={`pill ${save === 'saved' ? 'ok' : 'wait'}`}><i /><span className="pill-full">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете'}</span><span className="pill-short">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено'}</span></div>}
+      {unsavedNote && save !== 'saving' && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}
       <div className="net">{online ? 'Сеть есть' : 'Нет сети'}{sync ? ` · ${sync}` : ''}</div>
       {tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>

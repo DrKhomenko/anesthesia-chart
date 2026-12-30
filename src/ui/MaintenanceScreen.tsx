@@ -9,6 +9,7 @@ import { ScreenAlign } from './ScreenAlign';
 import type { Quad } from '../core/geom';
 import type { OcrReason } from '../core/ocr';
 import { ConfirmReading, type ConfirmState } from './ConfirmReading';
+import { clearWriteFailures, failedGroups } from './unsaved';
 import { QuickEntrySheet, type QuickEntryState } from './QuickEntrySheet';
 import { Field, TimePicker } from './pickers';
 import { useCaseDraft } from './useCase';
@@ -388,7 +389,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
   <input ref={fileNda} type="file" accept="image/*" capture="environment" hidden
     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile('machine', f); }} />
   {align && <ScreenAlign src={align.dataUrl} initialQuad={align.initialQuad} onCancel={() => setAlign(null)} onConfirm={q => void afterAlign(q)} />}
-  {confirm && <ConfirmReading state={confirm} onCancel={() => setConfirm(null)} onConfirm={(v, at) => confirmSave(v, at)} />}
+  {confirm && <ConfirmReading state={confirm} onCancel={() => { for (const g of failedGroups()) if (g.startsWith('vital:') || g.startsWith('VitalTick:')) clearWriteFailures(g); setConfirm(null); }} onConfirm={(v, at) => confirmSave(v, at)} />}
   {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onDraftDropped={() => onSaved('saved')} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)}
     dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at, draftId) => {
       onSaved('saving');

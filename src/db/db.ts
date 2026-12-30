@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { trackWrite } from '../ui/unsaved';
 import type { Species, DoseUnit, ConcUnit, VitalParam, ExamLabParam } from '../core/logic';
 import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, attachMapToPatch, fillMapOnVitals } from '../core/logic';
 import type { InfusionSegment } from '../core/infusions';
@@ -349,6 +350,11 @@ const SKIP = new Set(['updatedAt', 'version', 'syncState', 'deviceId']);
 
 /** Единая точка записи: сохраняет, поднимает version, ставит «ждёт отправки», пишет историю правок по каждому полю. */
 export async function saveWithAudit<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
+  if ((opts.database ?? db) !== db) return saveWithAuditNow(table, entityType, next, opts);
+  return trackWrite(entityType + ':' + next.id, () => saveWithAuditNow(table, entityType, next, opts));
+}
+
+async function saveWithAuditNow<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
   const d = opts.database ?? db;
   return d.transaction('rw', table, d.audit, async () => {
     const prev = await table.get(next.id);
@@ -646,6 +652,11 @@ export async function saveLocalSettings(next: LocalSettings, database: ChartDB =
 
 /** Слияние с текущей записью в одной транзакции, чтобы раздел Настроек не затирал чужие поля (вход в синхронизацию и т.п.). */
 export async function updateLocalSettings(patch: Partial<LocalSettings>, database: ChartDB = db): Promise<LocalSettings> {
+  if (database !== db) return updateLocalSettingsNow(patch, database);
+  return trackWrite('localSettings', () => updateLocalSettingsNow(patch, database));
+}
+
+async function updateLocalSettingsNow(patch: Partial<LocalSettings>, database: ChartDB = db): Promise<LocalSettings> {
   return database.transaction('rw', database.localSettings, async () => {
     const cur = await getLocalSettings(database);
     // Слияние: поля, которых нет в patch (или они undefined), остаются как были. Очистить поле можно только явным null/''.

@@ -13,6 +13,7 @@ import { entryFieldOrder, previousTick, previousWithInductionMode } from '../cor
 import { resolveCaseGas } from '../core/gas';
 import { resolveTickTime } from '../core/vision';
 import { QuickEntrySheet, type QuickEntryState } from './QuickEntrySheet';
+import { saveDictation } from './dictationSave';
 import { ReminderBar } from './ReminderBar';
 import { InfusionsSection } from './InfusionsSection';
 import { RegionalSection } from './RegionalSection';
@@ -26,6 +27,9 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
     return rows.sort((a, b) => a.at.localeCompare(b.at));
   }, [id]) ?? [];
   const devices = useLiveQuery(() => db.devices.filter(d => !d.deletedAt && d.isActive).toArray(), []) ?? [];
+  const formulary = useLiveQuery(() => db.drugs.filter(d => !d.deletedAt && d.isActive).toArray(), []) ?? [];
+  const formularyRefs = formulary.map(d => ({ id: d.id, name: d.name, genericName: d.genericName }));
+  const formularyConc = formulary.map(d => ({ id: d.id, name: d.name, defaultConcentration: d.defaultConcentration, concentrationUnit: d.concentrationUnit }));
   const [quick, setQuick] = useState<QuickEntryState | null>(null);
   const [monitorId, setMonitorId] = useState<string | null>(null);
   const [machineId, setMachineId] = useState<string | null>(null);
@@ -133,7 +137,12 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
     <button className="btn sec" onClick={async () => { await flush(); go(`/case/${c.id}/print`); }}>Экспорт PDF</button>
     <button className="btn pri" onClick={async () => { update({ stage: c.stage === 'closed' ? 'recovery' : 'closed' }); await flush(); }}>{c.stage === 'closed' ? 'Открыть снова' : 'Закрыть карту'}</button>
   </div>
-  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onDraftDropped={() => onSaved('saved')} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)} />}
+  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onDraftDropped={() => onSaved('saved')} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)}
+    dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at, draftId) => {
+      onSaved('saving');
+      try { await saveDictation({ c, items, phase, at, draftId }); } catch (e) { onSaved('failed'); throw e; }
+      onSaved('saved');
+    } }} />}
   </>;
 }
 

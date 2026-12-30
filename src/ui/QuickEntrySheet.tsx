@@ -23,6 +23,7 @@ import { DraftBar } from './draftUi';
 import { draftScope } from './domDraft';
 import { clearQeDraft, isQeDraftEmpty, readQeDraft, writeQeDraft, type QeDraftData } from './qeDraft';
 import { userError } from './errorText';
+import { setDraftUnsaved } from './unsaved';
 
 export interface QuickEntryState {
   at: string;
@@ -132,9 +133,30 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
   const commitWith = (d: Record<string, string>, t: Record<string, FieldTouch>, man: boolean) => {
     if (!gas) { setGasMissing(true); return; }
     if (checkingGas.current) return;
-    if (dictation && dictKeep.length > 0) {
-      if (!offerRef.current) writeQeDraft(draftKey, snap());
+    if (offerRef.current) {
+      setGasSaveError('Не сохранено: сначала продолжите или удалите предложенный черновик. Старый черновик не удалён.');
+      setDraftUnsaved('qe-block:' + draftKey, true, 'Черновик «+ Запись» ждёт решения: продолжить или удалить.');
+      return;
+    }
+    const pendingText = voiceText.trim();
+    let pendingKeep = dictKeep;
+    let pendingItems = dictItems;
+    if (pendingText && pendingText !== lastParsedVoice.current) {
+      const parsedNow = parseDictation(pendingText, { drugs: dictation?.drugs ?? [] });
+      pendingItems = parsedNow.items;
+      pendingKeep = parsedNow.items.filter((_, k) => !dictRemoved.has(k));
+      applyVoice(voiceText, true);
+    }
+    if (!dictation && pendingItems.some(it => it.kind !== 'patient')) {
+      writeQeDraft(draftKey, snap());
+      setGasSaveError('Не сохранено: в поле «Голосом» есть препараты или события, а на этом экране они не записываются. Уберите их из фразы или сохраните диктовку на «Поддержании».');
+      setDraftUnsaved('qe-block:' + draftKey, true, 'В «+ Запись» есть несохранённые препараты или события из диктовки.');
+      return;
+    }
+    if (dictation && pendingKeep.length > 0) {
+      writeQeDraft(draftKey, snap());
       setGasSaveError('Не сохранено: сначала сохраните надиктованные препараты и события. Диктовка осталась в форме.');
+      setDraftUnsaved('qe-block:' + draftKey, true, 'В «+ Запись» есть несохранённые надиктованные препараты и события.');
       return;
     }
     const patch = entryDraftToPatch(d, allFields, { mapManual: man, previous: state.previous, touch: t });
@@ -157,7 +179,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
         if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
         if (confirmed !== undefined) await onConfirm(entry, at, confirmed, draftId.current);
         else await onConfirm(entry, at, undefined, draftId.current);
-        savedRef.current = true; clearQeDraft(draftKey);
+        savedRef.current = true; clearQeDraft(draftKey); setDraftUnsaved('qe-block:' + draftKey, false);
       } catch (e) {
         savedRef.current = false;
         if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
@@ -302,6 +324,8 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
       return;
     } finally { dictSavingRef.current = false; setDictSaving(false); }
     dictDraftId.current = uuid();
+    setGasSaveError('');
+    setDraftUnsaved('qe-block:' + draftKey, false);
     // события записаны; в строке остаётся только то, что относится к показателям
     setDictItems([]); setDictRemoved(new Set()); setDictDrafts({}); setDictAccepted(new Set()); dictStarted.current = null; setDictPhaseTouched(false);
     lastParsedVoice.current = dictRest.trim();

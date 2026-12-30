@@ -1,10 +1,12 @@
+import { trackWrite } from './unsaved';
 import { db, upsertVitalTick, type CaseRec, type VitalTick } from '../db/db';
 import { applyCommittedCase, caseForWrite, serializeCaseWrites, writeCaseChanges } from './useCase';
 import { findTickAtMinute } from '../core/vision';
 
 /** Показатели и изменения карты (запомненный газ, этап) сохраняются вместе. */
 export function saveVitalWithCase(...args: Parameters<typeof saveVitalWithCaseNow>): Promise<VitalTick> {
-  return serializeCaseWrites(() => saveVitalWithCaseNow(...args));
+  const key = 'vital:' + args[0].caseId + ':' + (args[0].draftId ?? String(args[0].at));
+  return serializeCaseWrites(() => trackWrite(key, () => saveVitalWithCaseNow(...args)));
 }
 
 async function saveVitalWithCaseNow(

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { db, saveWithAudit, type CaseRec } from '../db/db';
 import { runSync } from '../sync/run';
 import { hasTimes } from '../core/icuLink';
+import { beginWrite, endWrite, setDraftUnsaved } from './unsaved';
 
 /** Текущий сброс черновика открытой карты — чтобы уйти к списку, не потеряв правку за последние 400 мс. */
 let flusher: (() => Promise<void>) | null = null;
@@ -64,13 +65,24 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   const flushNow = async () => {
     window.clearTimeout(timer.current); timer.current = undefined;
     if (!latest.current) return;
-    const saved = await db.transaction('rw', db.cases, db.audit, async () => {
-      const current = latest.current!;
-      const stored = await db.cases.get(current.id);
-      const ids = stored?.savedDraftIds ? [...new Set([...stored.savedDraftIds, ...(current.savedDraftIds ?? [])])] : current.savedDraftIds;
-      return saveWithAudit(db.cases, 'Case', ids ? { ...current, savedDraftIds: ids } : current, { caseId: current.id });
-    });
+    const token = beginWrite('case-flush:' + id);
+    let saved;
+    try {
+      saved = await db.transaction('rw', db.cases, db.audit, async () => {
+        const current = latest.current!;
+        const stored = await db.cases.get(current.id);
+        const ids = stored?.savedDraftIds ? [...new Set([...stored.savedDraftIds, ...(current.savedDraftIds ?? [])])] : current.savedDraftIds;
+        return saveWithAudit(db.cases, 'Case', ids ? { ...current, savedDraftIds: ids } : current, { caseId: current.id });
+      });
+    } catch (e) {
+      endWrite(token, false);
+      setDraftUnsaved('case-pending:' + id, true, 'Правка карты не сохранена.');
+      try { if (latest.current) localStorage.setItem('anes.casepending.' + id, JSON.stringify({ t: Date.now(), data: latest.current })); } catch { /* ignore */ }
+      throw e;
+    }
+    endWrite(token, true);
     latest.current = { ...latest.current, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
+    if (!timer.current) { setDraftUnsaved('case-pending:' + id, false); try { localStorage.removeItem('anes.casepending.' + id); } catch { /* ignore */ } }
     onSavedRef.current('saved');
     // Связанная с ОРИТ карта: отмеченное время анестезии уходит в лист ОРИТ сразу, не дожидаясь минутного цикла.
     if (saved.icuLink && hasTimes(saved)) void runSync();
@@ -88,6 +100,7 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   const update = (patch: Partial<CaseRec>) => {
     if (!latest.current) return;
     latest.current = { ...latest.current, ...patch }; setC(latest.current); onSaved('saving');
+    setDraftUnsaved('case-pending:' + id, true, 'Правка карты ещё не записана.');
     window.clearTimeout(timer.current); timer.current = window.setTimeout(() => { void flushRef.current(); }, 400);
   };
   const updateRef = useRef(update);

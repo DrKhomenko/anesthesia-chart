@@ -1,3 +1,4 @@
+import { trackWrite } from './unsaved';
 import { db, assertGasCompatible, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, saveWithAudit, uuid, upsertVitalTick, type CaseRec, type Drug, type DrugPhase } from '../db/db';
 import type { DictItem } from '../core/dictation';
 import { casePatchFor, drugAdminNote, voiceValuesToTickPatch } from '../core/dictationApply';
@@ -19,7 +20,7 @@ export interface DictationSave {
 /** Препараты, события карты и показатели записываются одной транзакцией: всё или ничего.
  *  Справочник db.drugs при этом не пополняется. */
 export function saveDictation(p: DictationSave): Promise<void> {
-  return serializeCaseWrites(() => saveDictationNow(p));
+  return serializeCaseWrites(() => trackWrite('dictation:' + (p.draftId ?? p.c.id), () => saveDictationNow(p)));
 }
 
 async function saveDictationNow(p: DictationSave): Promise<void> {

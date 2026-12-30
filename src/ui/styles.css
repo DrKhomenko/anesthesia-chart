@@ -809,3 +809,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 
 .qe-gas-seg{flex-wrap:wrap;width:max-content;max-width:100%}
 .qe-gas .qe-gas-seg button{flex:1 0 auto;min-height:44px;min-width:44px;white-space:nowrap}
+
+.qe-voice-review .dc-actions{flex-wrap:wrap}
+.qe-voice-review .dc-actions .btn{flex:0 0 auto;white-space:nowrap}
+.qe-voice-review .dc-actions [role=alert]{flex:1 1 220px}
