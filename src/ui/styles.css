@@ -885,7 +885,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 
 /* Компактные верхние строки */
 .sync-warning.sync-warning-off{height:32px;min-height:32px;box-sizing:border-box;flex:0 0 100%;border:0;border-radius:0;background:transparent;color:var(--mut);font-size:14px;font-weight:400;padding:0 2px;gap:4px;flex-wrap:nowrap;white-space:nowrap}
-.sync-warning.sync-warning-off button{display:inline-flex;align-items:center;justify-content:center;padding:0 2px;color:var(--mut);font-weight:500;text-decoration:underline}
+.sync-warning.sync-warning-off button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:44px;padding:6px 2px;margin:-6px 0;color:var(--mut);font-weight:500;text-decoration:underline}
 @media screen{.sync-warning.sync-warning-off button{position:relative}}
 .top.has-sync-warning:has(.sync-warning-off){row-gap:4px;padding-top:4px;padding-bottom:0}
 .remind-line.off,.remind-line.off .remind-line-main,.remind-line.off .remind-line-act{color:var(--mut);opacity:1}
@@ -935,7 +935,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
  .main.main-maint .card{padding-top:10px;padding-bottom:10px}
  .main.main-maint .card>.h{margin-bottom:6px}
  .main.main-maint .vtable-wrap{max-height:176px;overflow:auto}
- .main.main-maint table.vtable th{position:sticky;top:0;background:var(--card);padding-bottom:4px}
+ .main.main-maint table.vtable th{position:sticky;top:0;z-index:1;background:var(--card);padding-bottom:4px}
  .main.main-maint table.vtable td{padding-top:4px;padding-bottom:4px}
  .main.main-maint .minute-card>.h{margin-bottom:6px}
  .main.main-maint .minute-card .h .tpbtn{flex-direction:row;align-items:center;gap:8px}

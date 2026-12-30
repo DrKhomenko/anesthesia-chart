@@ -50,6 +50,22 @@ function bp(t: VitalTick): string {
 
 const photoDraftIds = new WeakMap<ConfirmState, string>();
 
+function VitalsTableScroll({ ticks, entry, children }: { ticks: VitalTick[]; entry: number; children: import('react').ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const key = ticks.map(t => t.id).join('|');
+  const previous = useRef<{ ids: Set<string>; entry: number; el: HTMLDivElement | null } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const ids = new Set(key ? key.split('|') : []);
+    const prev = previous.current;
+    previous.current = { ids, entry, el };
+    if (el && (!prev || prev.el !== el || prev.entry !== entry || [...ids].some(id => !prev.ids.has(id)))) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [key, entry]);
+  return <div className="vtable-wrap" ref={ref}>{children}</div>;
+}
+
 export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: SaveState) => void }) {
   const { c, update } = useCaseDraft(id, onSaved);
   const ticks = useLiveQuery(async () => {
@@ -69,6 +85,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
   const [busy, setBusy] = useState<'monitor' | 'machine' | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [quick, setQuick] = useState<QuickEntryState | null>(null);
+  const [vitalEntry, setVitalEntry] = useState(0);
   const [align, setAlign] = useState<{ type: DeviceType; device: DeviceRec; dataUrl: string; initialQuad?: import('../core/geom').Quad } | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const previewRef = useRef<string | null>(null);
@@ -260,6 +277,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     );
     onSaved('saved');
     setSelId(saved.id);
+    setVitalEntry(v => v + 1);
     setConfirm(null);
     previewRef.current = null;
     } catch (e) {
@@ -309,6 +327,7 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     }
     onSaved('saved');
     setSelId(saved.id);
+    setVitalEntry(v => v + 1);
     setQuick(null);
   };
 
@@ -318,13 +337,13 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     {busy && <div className="note">Распознаю снимок {busy === 'monitor' ? 'монитора' : 'НДА'}…</div>}
     <VitalsCard ticks={ticks} count={ticks.length} boluses={boluses}
       empty={<div className="note">{SHOW_PHOTO_BUTTONS ? 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры. Можно снять монитор или НДА — цифры всё равно нужно подтвердить.' : 'Нажмите «+ Запись», чтобы ввести минуту с клавиатуры.'} Sevo и Iso вводятся вручную: модуля газов нет.</div>}>
-      <div className="vtable-wrap"><table className="vtable">
+      <VitalsTableScroll ticks={ticks} entry={vitalEntry}><table className="vtable">
         <thead><tr><th>Время</th>{cols.map(col => <th key={col.key}>{col.label}</th>)}</tr></thead>
         <tbody>{ticks.map(t => { const inBolus = bolusesAt(boluses, t.at); return <tr key={t.id} className={`${t.id === selected?.id ? 'on' : ''} ${inBolus.length ? 'in-bolus' : ''}`} onClick={() => setSelId(t.id)}>
           <td className="l">{inBolus.length > 0 && <i className="bolus-mark" title="болюс" />}{fmtTime(new Date(t.at))}{t.lateEntry && <small className="late-note">{lateEntryText(t)}</small>}</td>
           {cols.map(col => { const value = col.get(t); return <td key={col.key} className={value === '—' ? 'vempty' : undefined}>{value}</td>; })}
         </tr>; })}</tbody>
-      </table></div>
+      </table></VitalsTableScroll>
     </VitalsCard>
     {selected && <section className="card minute-card">
       <div className="h">Минута
