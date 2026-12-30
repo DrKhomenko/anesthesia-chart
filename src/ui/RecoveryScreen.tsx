@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCaseDraft } from './useCase';
+import { saveVitalWithCase } from './vitalWithCase';
 import { go, type SaveState } from './App';
 import { TimePicker, Field } from './pickers';
 import { PhaseDrugs } from './PhaseDrugs';
 import { Seg, Labeled, Notes } from './formBits';
-import { db, CLINIC_SETTINGS_ID, clinicVentModes, complicationLabelsOf, defaultGasOf, getLocalSettings, recoveryScaleOf, upsertVitalTick, type RecoveryData, type VitalTick } from '../db/db';
+import { db, CLINIC_SETTINGS_ID, clinicVentModes, complicationLabelsOf, defaultGasOf, getLocalSettings, recoveryScaleOf, type RecoveryData, type VitalTick } from '../db/db';
 import { computeTimeline, fmtDuration } from '../core/timeline';
 import { fmtTime } from '../core/logic';
 import { entryFieldOrder, previousTick, previousWithInductionMode } from '../core/quickEntry';
@@ -47,15 +48,16 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
       mergeNote: merge.existing ? `На ${fmtTime(merge.at)} уже есть запись — значения дополнят её.` : null,
     });
   };
-  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string, gasReplacement?: string) => {
+  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string, gasReplacement?: string, draftId?: string) => {
     onSaved('saving');
     try {
-      await upsertVitalTick({ caseId: c.id, at, patch, reason: 'ручной ввод', gasReplacement });
+      await saveVitalWithCase({ caseId: c.id, at, patch, reason: 'ручной ввод', gasReplacement, draftId }, curr => ({
+      ...(patch.gas && patch.gas !== resolveCaseGas({ maintenanceGas: curr.maintenanceGas, inductionGas: curr.induction?.gas, defaultGas: defaultGasOf(clinic) }) ? { maintenanceGas: patch.gas } : {}),
+    }));
     } catch (e) {
       onSaved('saved');
       throw e;
     }
-    if (patch.gas && patch.gas !== gas) update({ maintenanceGas: patch.gas });
     onSaved('saved');
     setQuick(null);
   };
@@ -131,7 +133,7 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
     <button className="btn sec" onClick={async () => { await flush(); go(`/case/${c.id}/print`); }}>Экспорт PDF</button>
     <button className="btn pri" onClick={async () => { update({ stage: c.stage === 'closed' ? 'recovery' : 'closed' }); await flush(); }}>{c.stage === 'closed' ? 'Открыть снова' : 'Закрыть карту'}</button>
   </div>
-  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onConfirm={(p, at, gasReplacement) => saveQuickEntry(p, at, gasReplacement)} />}
+  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)} />}
   </>;
 }
 

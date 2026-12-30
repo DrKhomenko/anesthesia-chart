@@ -12,6 +12,7 @@ import { holdWakeLock, playReminderChime, unlockReminderAudio } from './reminder
 import { onTimerStartRequest, type TimerStartRequest } from './timerStart';
 import type { SaveState } from './App';
 import { Overlay } from './overlay';
+import { errorText } from './errorText';
 
 export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) => void }) {
   const rows = useLiveQuery(async () => liveTimers(await db.caseTimers.where('caseId').equals(c.id).toArray()), [c.id]) ?? [];
@@ -20,6 +21,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
   const [draft, setDraft] = useState<TimerStartRequest | null>(null);
   const dueIds = useRef(new Set<string>());
   const stoppedForEnd = useRef(false);
+  const [giveError, setGiveError] = useState('');
 
   useEffect(() => {
     const i = window.setInterval(() => setNowDt(new Date()), 1000);
@@ -91,15 +93,19 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
     const interval = parseIntervalMin(intervalMin);
     if (!interval) return;
     const iso = now();
-    const existing = liveTimers(await db.caseTimers.where('caseId').equals(c.id).toArray())
-      .filter(t => t.kind === 'repeat' && t.drugId === admin.drugId);
-    for (const t of existing) await persist(stopTimer(t, iso));
-    const rec: CaseTimer = {
-      ...meta(), caseId: c.id, kind: 'repeat', title: admin.drugNameSnapshot,
-      drugId: admin.drugId, drugAdminId: admin.id, intervalMin: interval,
-      dueAt: dueAtFrom(from || iso, interval), startedAt: from || iso, status: 'running',
-    };
-    await persist(rec);
+    onSaved('saving');
+    await db.transaction('rw', db.caseTimers, db.audit, async () => {
+      const existing = liveTimers(await db.caseTimers.where('caseId').equals(c.id).toArray())
+        .filter(t => t.kind === 'repeat' && t.drugId === admin.drugId);
+      for (const t of existing) await saveWithAudit(db.caseTimers, 'CaseTimer', stopTimer(t, iso), { caseId: c.id });
+      const rec: CaseTimer = {
+        ...meta(), caseId: c.id, kind: 'repeat', title: admin.drugNameSnapshot,
+        drugId: admin.drugId, drugAdminId: admin.id, intervalMin: interval,
+        dueAt: dueAtFrom(from || iso, interval), startedAt: from || iso, status: 'running',
+      };
+      await saveWithAudit(db.caseTimers, 'CaseTimer', rec, { caseId: c.id });
+    });
+    onSaved('saved');
     setDraft(null);
   };
 
@@ -122,17 +128,32 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
       await persist(stopTimer(t, now()));
       return;
     }
-    const prev = t.drugAdminId
-      ? await db.drugAdmins.get(t.drugAdminId)
-      : (await db.drugAdmins.where('caseId').equals(c.id).toArray())
-        .filter(a => !a.deletedAt && a.drugId === t.drugId)
-        .sort((a, b) => b.givenAt.localeCompare(a.givenAt))[0];
-    if (!prev) return;
-    const next = repeatDrugAdmin(c, prev);
-    onSaved('saving');
-    const saved = await saveWithAudit(db.drugAdmins, 'DrugAdmin', next, { caseId: c.id, reason: 'таймер: ввёл' });
-    await persist(restartRepeat(t, saved.givenAt, { drugAdminId: saved.id }));
-    onSaved('saved');
+    // Один и тот же срок таймера может дать только одно введение препарата.
+    const draftId = 'timer:' + JSON.stringify([t.id, t.startedAt, t.dueAt, t.drugAdminId ?? null]);
+    try {
+      const written = await db.transaction('rw', db.drugAdmins, db.caseTimers, db.audit, async () => {
+        if (await db.drugAdmins.get(draftId)) return false;
+        const currentTimer = await db.caseTimers.get(t.id);
+        if (!currentTimer || currentTimer.deletedAt || currentTimer.status === 'stopped') return false;
+        if (currentTimer.startedAt !== t.startedAt || currentTimer.dueAt !== t.dueAt) return false;
+        const prev = t.drugAdminId
+          ? await db.drugAdmins.get(t.drugAdminId)
+          : (await db.drugAdmins.where('caseId').equals(c.id).toArray())
+            .filter(a => !a.deletedAt && a.drugId === t.drugId)
+            .sort((a, b) => b.givenAt.localeCompare(a.givenAt))[0];
+        if (!prev) return false;
+        const next = { ...repeatDrugAdmin(c, prev), id: draftId, draftId };
+        onSaved('saving');
+        const saved = await saveWithAudit(db.drugAdmins, 'DrugAdmin', next, { caseId: c.id, reason: 'таймер: ввёл' });
+        await saveWithAudit(db.caseTimers, 'CaseTimer', restartRepeat(currentTimer, saved.givenAt, { drugAdminId: saved.id }), { caseId: c.id });
+        return true;
+      });
+      setGiveError('');
+      if (written) onSaved('saved');
+    } catch (e) {
+      onSaved('saved');
+      setGiveError('Не сохранено: ' + errorText(e).replace(/\.?$/, '.') + ' Попробуйте ещё раз.');
+    }
   };
 
   const plus5 = (t: CaseTimer) => { unlockReminderAudio(); void persist(snoozeTimer(t, now(), 5)); };
@@ -167,6 +188,7 @@ export function TimerBar({ c, onSaved }: { c: CaseRec; onSaved: (s: SaveState) =
         <button type="button" className="btn sm sec" onClick={() => stop(t)}>Остановить</button>
       </div>
     </div>)}
+    {giveError && <div className="note" role="alert">{giveError}</div>}
     {draft && <TimerSheet req={draft} onCancel={() => setDraft(null)}
       onRepeat={(admin, min) => void startRepeat(admin, min)}
       onOnce={(title, min, extra) => void startOnce(title, min, extra)} />}

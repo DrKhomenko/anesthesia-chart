@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogConc } from '../core/drugVolume';
-import { db, type CaseRec, type DrugPhase, type VitalFields } from '../db/db';
+import { db, uuid, type CaseRec, type DrugPhase, type VitalFields } from '../db/db';
 import { findTickAtMinute } from '../core/vision';
 import { useGasConfirmation } from './GasConflictDialog';
 import {
@@ -44,14 +44,14 @@ export interface QuickDictation {
   drugs: DictDrugRef[];
   /** Концентрации справочника клиники — для объёма в мл на экране проверки фразы. */
   catalog?: CatalogConc[];
-  save: (items: DictItem[], phase: DrugPhase, at: string) => Promise<void>;
+  save: (items: DictItem[], phase: DrugPhase, at: string, draftId?: string) => Promise<void>;
 }
 
 export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChange, dictation }: {
   state: QuickEntryState;
   caseId?: string;
   onCancel: () => void;
-  onConfirm: (patch: Partial<VitalFields>, at: string, gasReplacement?: string) => void | Promise<void>;
+  onConfirm: (patch: Partial<VitalFields>, at: string, gasReplacement?: string, draftId?: string) => void | Promise<void>;
   onGasChange?: (gas: GasChoice) => void;
   dictation?: QuickDictation;
 }) {
@@ -65,6 +65,10 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
   const [idx, setIdx] = useState(startIdx < 0 ? 0 : startIdx);
   const draftKey = `qe|${draftScope()}`;
   const [stored] = useState(() => readQeDraft(draftKey));
+  const draftId = useRef(uuid());
+  const dictDraftId = useRef(uuid());
+  const dictSavingRef = useRef(false);
+  const [dictSaveError, setDictSaveError] = useState('');
   const [offer, setOffer] = useState(() => !!stored && !isQeDraftEmpty(stored.data));
   const offerRef = useRef(offer); offerRef.current = offer;
   const [draft, setDraft] = useState(() => ({ ...emptyDraft(entryFieldOrderSafe(state.fields)), ...(state.initialDraft ?? {}) }));
@@ -145,8 +149,8 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
           confirmed = conflict?.key;
         }
         if (!offerRef.current) writeQeDraft(draftKey, { ...snap(), draft: d, touch: t, mapManual: man });
-        if (confirmed !== undefined) await onConfirm(entry, at, confirmed);
-        else await onConfirm(entry, at);
+        if (confirmed !== undefined) await onConfirm(entry, at, confirmed, draftId.current);
+        else await onConfirm(entry, at, undefined, draftId.current);
         savedRef.current = true; clearQeDraft(draftKey);
       } catch (e) {
         savedRef.current = false;
@@ -281,9 +285,17 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
   const dictKeep = dictMerged.filter((_, k) => !dictRemoved.has(k));
   const dictDoubt = doubtfulDrugCount(dictMerged, dictRemoved, dictAccepted);
   const saveDict = async () => {
-    if (!dictation || dictSaving || dictKeep.length === 0 || dictDoubt > 0) return;
-    setDictSaving(true);
-    try { await dictation.save(dictKeep, dictPhase, dictAt); } finally { setDictSaving(false); }
+    if (!dictation || dictSaving || dictSavingRef.current || dictKeep.length === 0 || dictDoubt > 0) return;
+    dictSavingRef.current = true;
+    setDictSaving(true); setDictSaveError('');
+    try {
+      if (!offerRef.current) writeQeDraft(draftKey, snap());
+      await dictation.save(dictKeep, dictPhase, dictAt, dictDraftId.current);
+    } catch (e) {
+      setDictSaveError('Не сохранено: ' + errorText(e).replace(/\.?$/, '.') + ' Диктовка осталась в форме. Попробуйте ещё раз.');
+      return;
+    } finally { dictSavingRef.current = false; setDictSaving(false); }
+    dictDraftId.current = uuid();
     // события записаны; в строке остаётся только то, что относится к показателям
     setDictItems([]); setDictRemoved(new Set()); setDictDrafts({}); setDictAccepted(new Set()); dictStarted.current = null; setDictPhaseTouched(false);
     lastParsedVoice.current = dictRest.trim();
@@ -291,6 +303,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
   };
 
   const snap = (): QeDraftData => ({
+    draftId: draftId.current, dictDraftId: dictDraftId.current,
     gas, at, idx, draft, touch, mapManual, voiceText, dictPhase, dictPhaseTouched, dictRemoved: [...dictRemoved], dictDrafts, dictAccepted: [...dictAccepted],
   });
   const snapRef = useRef(snap); snapRef.current = snap;
@@ -311,6 +324,8 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
     return () => window.removeEventListener('pagehide', onHide);
   }, []);
   const applyStored = (d: QeDraftData) => {
+    if (d.draftId) draftId.current = d.draftId;
+    if (d.dictDraftId) dictDraftId.current = d.dictDraftId;
     if (d.gas !== undefined) { setGas(d.gas); setGasChanged(true); if (d.gas) onGasChange?.(d.gas); }
     if (d.at) setAt(d.at);
     setIdx(d.idx ?? 0);
@@ -391,6 +406,7 @@ export function QuickEntrySheet({ state, caseId, onCancel, onConfirm, onGasChang
               <button type="button" className="btn pri dc-save" disabled={dictSaving || dictKeep.length === 0 || dictDoubt > 0} onClick={() => void saveDict()}>
                 {confirmFieldsLabel(dictKeep.length)}</button>
               {dictDoubt > 0 && <span className="vcheck">{checkFieldsLabel(dictDoubt)}</span>}
+              {dictSaveError && <span role="alert">{dictSaveError}</span>}
             </div>
           </div>
         )}

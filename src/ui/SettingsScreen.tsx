@@ -52,11 +52,11 @@ export function SettingsScreen({ onSaved }: { onSaved: (s: SaveState) => void })
   };
   const setTh = (t: ThresholdRec, k: 'low' | 'high', v: number | null) => save(() => saveWithAudit(db.thresholds, 'AlarmThreshold', { ...t, [k]: v, isDefaultFromPaperChart: false }));
   const setW = (w: WeightRuleRec, k: 'minKg' | 'maxKg', v: number | null) => save(() => saveWithAudit(db.weightRules, 'WeightSanityRule', { ...w, [k]: v }));
-  const setLim = (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null) => save(async () => {
+  const setLim = (t: ExamLabLimitRec, k: 'low' | 'high', v: number | null) => save(() => db.transaction('rw', db.examLabLimits, db.clinicSettings, db.audit, async () => {
     await saveWithAudit(db.examLabLimits, 'ExamLabLimit', { ...t, [k]: v });
     const cur = await db.clinicSettings.get(CLINIC_SETTINGS_ID);
     if (cur?.examLabLimitsApprovedAt) await saveWithAudit(db.clinicSettings, 'ClinicSettings', { ...cur, examLabLimitsApprovedAt: null });
-  });
+  }));
   const approve = () => save(async () => {
     const name = (by || stamp?.examLabLimitsApprovedBy || '').trim();
     if (!name) return;

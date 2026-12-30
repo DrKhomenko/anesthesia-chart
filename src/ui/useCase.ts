@@ -12,8 +12,40 @@ export async function flushOpenCase(): Promise<void> {
   if (flusher) await flusher();
 }
 
+let caseQueue: Promise<unknown> = Promise.resolve();
+/** Следующая запись карты ждёт, пока предыдущая обновит и базу, и открытый экран. */
+export function serializeCaseWrites<T>(fn: () => Promise<T>): Promise<T> {
+  const result = caseQueue.then(fn);
+  caseQueue = result.catch(() => undefined);
+  return result;
+}
+
 /** Правка открытой карты снаружи экрана (диктовка): идёт через тот же черновик, чтобы экран её не затёр. */
 let patcher: ((fn: (c: CaseRec) => Partial<CaseRec>) => void) | null = null;
+let openReader: ((id: string) => CaseRec | undefined) | null = null;
+let openApplier: ((id: string, patch: Partial<CaseRec>, saved: CaseRec) => void) | null = null;
+
+/** Карта для атомарной записи: учитываем ещё не сброшенные правки открытого экрана. */
+export async function caseForWrite(id: string): Promise<CaseRec | undefined> {
+  const stored = await db.cases.get(id);
+  const opened = openReader?.(id);
+  if (!opened) return stored;
+  if (!stored?.savedDraftIds) return opened;
+  return { ...opened, savedDraftIds: [...new Set([...stored.savedDraftIds, ...(opened.savedDraftIds ?? [])])] };
+}
+
+export async function writeCaseChanges(id: string, current: CaseRec, patch: Partial<CaseRec>, reason?: string): Promise<CaseRec> {
+  return saveWithAudit(db.cases, 'Case', { ...current, ...patch }, { caseId: id, reason: reason ?? null });
+}
+
+/** Вызывать после успешной транзакции, чтобы экран не затёр записанные данные. */
+export function applyCommittedCase(id: string, patch: Partial<CaseRec>, saved: CaseRec): void {
+  openApplier?.(id, patch, saved);
+  if ('anesthesiaStartAt' in patch || 'surgeryStartAt' in patch || 'surgeryEndAt' in patch || 'anesthesiaEndAt' in patch) {
+    if (saved.icuLink && hasTimes(saved)) void runSync();
+  }
+}
+
 export function patchOpenCase(fn: (c: CaseRec) => Partial<CaseRec>): boolean {
   if (!patcher) return false;
   patcher(fn);
@@ -28,10 +60,16 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   useEffect(() => { db.cases.get(id).then(r => { if (r) { latest.current = r; setC(r); } }); }, [id]);
-  const flush = async () => {
+  const flush = () => serializeCaseWrites(flushNow);
+  const flushNow = async () => {
     window.clearTimeout(timer.current); timer.current = undefined;
     if (!latest.current) return;
-    const saved = await saveWithAudit(db.cases, 'Case', latest.current, { caseId: latest.current.id });
+    const saved = await db.transaction('rw', db.cases, db.audit, async () => {
+      const current = latest.current!;
+      const stored = await db.cases.get(current.id);
+      const ids = stored?.savedDraftIds ? [...new Set([...stored.savedDraftIds, ...(current.savedDraftIds ?? [])])] : current.savedDraftIds;
+      return saveWithAudit(db.cases, 'Case', ids ? { ...current, savedDraftIds: ids } : current, { caseId: current.id });
+    });
     latest.current = { ...latest.current, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
     onSavedRef.current('saved');
     // Связанная с ОРИТ карта: отмеченное время анестезии уходит в лист ОРИТ сразу, не дожидаясь минутного цикла.
@@ -56,7 +94,17 @@ export function useCaseDraft(id: string, onSaved: (state: 'saving' | 'saved') =>
   updateRef.current = update;
   useEffect(() => {
     patcher = fn => { if (latest.current) updateRef.current(fn(latest.current)); };
-    return () => { patcher = null; };
+    const read = (caseId: string) => latest.current?.id === caseId ? latest.current : undefined;
+    const apply = (caseId: string, patch: Partial<CaseRec>, saved: CaseRec) => {
+      if (latest.current?.id !== caseId) return;
+      latest.current = { ...latest.current, ...patch, version: saved.version, updatedAt: saved.updatedAt, syncState: saved.syncState };
+      setC(latest.current);
+    };
+    openReader = read; openApplier = apply;
+    return () => {
+      patcher = null;
+      if (openReader === read) { openReader = null; openApplier = null; }
+    };
   }, [id]);
   return { c, update, flush };
 }

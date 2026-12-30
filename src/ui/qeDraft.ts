@@ -7,6 +7,8 @@ const PREFIX = 'anes.draft.';
 const MAX_AGE_MS = 3 * 24 * 3600 * 1000;
 
 export interface QeDraftData {
+  draftId?: string;
+  dictDraftId?: string;
   gas?: GasChoice | null;
   at?: string;
   idx?: number;

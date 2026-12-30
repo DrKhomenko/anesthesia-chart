@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CLINIC_SETTINGS_ID, clinicVentModes, db, defaultGasOf, getLocalSettings, saveWithAudit, upsertVitalTick, lateEntryText, valuesToTickPatch, type DeviceRec, type LocalSettings, type VitalTick } from '../db/db';
+import { CLINIC_SETTINGS_ID, clinicVentModes, db, defaultGasOf, getLocalSettings, saveWithAudit, upsertVitalTick, uuid, lateEntryText, valuesToTickPatch, type DeviceRec, type LocalSettings, type VitalTick } from '../db/db';
 import { fmt, fmtTime, parseNum } from '../core/logic';
 import { emptyValues, resolveTickTime, type ParsedValue } from '../core/vision';
 import { cloudNotReadyReason, downscaleImage, makeThumbnail, shortCloudError, shouldFallbackToDevice, prepareCloudImage, recognitionProviderOf, recognizeWithFallback, warpPhoto } from './visionClient';
@@ -12,6 +12,7 @@ import { ConfirmReading, type ConfirmState } from './ConfirmReading';
 import { QuickEntrySheet, type QuickEntryState } from './QuickEntrySheet';
 import { Field, TimePicker } from './pickers';
 import { useCaseDraft } from './useCase';
+import { saveVitalWithCase } from './vitalWithCase';
 import { saveDictation } from './dictationSave';
 import { go, type SaveState } from './App';
 import { fieldsFor, type DeviceType } from '../core/devices';
@@ -44,6 +45,8 @@ function bp(t: VitalTick): string {
   if (t.sys == null && t.dia == null && t.map == null) return '—';
   return `${n(t.sys)}/${n(t.dia)}/${n(t.map)}`;
 }
+
+const photoDraftIds = new WeakMap<ConfirmState, string>();
 
 export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: SaveState) => void }) {
   const { c, update } = useCaseDraft(id, onSaved);
@@ -247,8 +250,12 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
         else patch.thumbnailMachine = thumb;
       } catch { /* превью не критично */ }
     }
-    const saved = await upsertVitalTick({ caseId: c.id, at, patch, reason: 'фото/подтверждение' });
-    if (c.stage === 'header' || c.stage === 'premed' || c.stage === 'induction') update({ stage: 'maintenance' });
+    let draftId = photoDraftIds.get(confirm);
+    if (!draftId) { draftId = uuid(); photoDraftIds.set(confirm, draftId); }
+    const saved = await saveVitalWithCase(
+      { caseId: c.id, at, patch, reason: 'фото/подтверждение', draftId },
+      curr => ['header', 'premed', 'induction'].includes(curr.stage) ? { stage: 'maintenance' } : {},
+    );
     onSaved('saved');
     setSelId(saved.id);
     setConfirm(null);
@@ -282,17 +289,18 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     });
   };
 
-  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string, gasReplacement?: string) => {
+  const saveQuickEntry = async (patch: Partial<VitalTick>, at: string, gasReplacement?: string, draftId?: string) => {
     onSaved('saving');
     let saved: VitalTick;
     try {
-      saved = await upsertVitalTick({ caseId: c.id, at, patch, reason: 'ручной ввод', gasReplacement });
+      saved = await saveVitalWithCase({ caseId: c.id, at, patch, reason: 'ручной ввод', gasReplacement, draftId }, curr => ({
+      ...(patch.gas && patch.gas !== resolveCaseGas({ maintenanceGas: curr.maintenanceGas, inductionGas: curr.induction?.gas, defaultGas: defaultGasOf(clinic) }) ? { maintenanceGas: patch.gas } : {}),
+      ...(['header', 'premed', 'induction'].includes(curr.stage) ? { stage: 'maintenance' as const } : {}),
+    }));
     } catch (e) {
       onSaved('saved');
       throw e;
     }
-    if (patch.gas && patch.gas !== gas) update({ maintenanceGas: patch.gas });
-    if (c.stage === 'header' || c.stage === 'premed' || c.stage === 'induction') update({ stage: 'maintenance' });
     onSaved('saved');
     setSelId(saved.id);
     setQuick(null);
@@ -377,7 +385,10 @@ export function MaintenanceScreen({ id, onSaved }: { id: string; onSaved: (s: Sa
     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void onFile('machine', f); }} />
   {align && <ScreenAlign src={align.dataUrl} initialQuad={align.initialQuad} onCancel={() => setAlign(null)} onConfirm={q => void afterAlign(q)} />}
   {confirm && <ConfirmReading state={confirm} onCancel={() => setConfirm(null)} onConfirm={(v, at) => void confirmSave(v, at)} />}
-  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onConfirm={(p, at, gasReplacement) => saveQuickEntry(p, at, gasReplacement)}
-    dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at) => { onSaved('saving'); await saveDictation({ c, items, phase, at }); onSaved('saved'); } }} />}
+  {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)}
+    dictation={{ c, drugs: formularyRefs, catalog: formularyConc, save: async (items, phase, at, draftId) => {
+      onSaved('saving');
+      try { await saveDictation({ c, items, phase, at, draftId }); } finally { onSaved('saved'); }
+    } }} />}
   </>;
 }

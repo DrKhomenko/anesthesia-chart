@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type CaseRec, type DrugPhase } from '../db/db';
+import { db, uuid, type CaseRec, type DrugPhase } from '../db/db';
 import { parseDictation, type DictItem } from '../core/dictation';
 import { defaultPhase } from '../core/dictationApply';
 import { parseVoiceInput } from '../core/voiceParse';
@@ -37,7 +37,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
   const [storedDict] = useState(() => {
     try {
       const d = JSON.parse(localStorage.getItem(dictDraftKey) || 'null') as {
-        t: number; text: string; at: string; started: boolean;
+        t: number; text: string; at: string; started: boolean; draftId?: string;
         removed: number[]; accepted: number[]; drafts: Record<number, DrugDraft>;
         phase: DrugPhase; phaseTouched: boolean;
       } | null;
@@ -46,6 +46,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
   });
   const [text, setText] = useState(storedDict?.text ?? '');
   const dictSaved = useRef(false);
+  const dictDraftId = useRef(storedDict?.draftId || uuid());
   const [interim, setInterim] = useState('');
   const [listening, setListening] = useState(false);
   const [err, setErr] = useState('');
@@ -69,7 +70,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
   const stage = stageRu(c.stage);
   const [dictReady, setDictReady] = useState(!storedDict);
   const dictSnapshot = () => ({
-    t: Date.now(), text, at, started: !!startedAt.current,
+    t: Date.now(), draftId: dictDraftId.current, text, at, started: !!startedAt.current,
     removed: [...removed], accepted: [...accepted], drafts, phase, phaseTouched,
   });
   const writeDictDraft = () => {
@@ -187,7 +188,7 @@ export function DictationSheet({ c, onClose, onSaved }: { c: CaseRec; onClose: (
       onSaved('saving');
       writeDictDraft();
       try {
-        await saveDictation({ c, items: keep, at, phase, vitals, gasReplacement });
+        await saveDictation({ c, items: keep, at, phase, vitals, gasReplacement, draftId: dictDraftId.current });
       } catch (e) {
         writeDictDraft();
         const detail = errorText(e).replace(/\s*Запись не сохранена\.?$/, '').replace(/\.?$/, '.');

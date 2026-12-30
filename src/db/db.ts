@@ -47,6 +47,8 @@ export interface CaseRec extends Syncable {
   induction?: InductionData; recovery?: RecoveryData;
   /** Газ на поддержании, если сменили переключателем. Иначе берётся из индукции / настроек. */
   maintenanceGas?: GasChoice | '' | null;
+  /** Уже записанные черновики: повторное сохранение не создаёт дубликатов. */
+  savedDraftIds?: string[];
   /** Связь с листом ОРИТ (если карта начата из ОРИТ). Только id и код листа — данных владельца нет. */
   icuLink?: import('../core/icuLink').IcuLink;
   /** Пациент ОРИТ, выбранный в карте через «Из ОРИТ» (если карта не начата по ссылке из ОРИТ). */
@@ -181,6 +183,7 @@ export interface DrugAdmin extends Syncable {
   repeatOfId: string | null; nextDueAt: string | null;
   /** Препарат не из утверждённого справочника. Старые записи без поля открываются как обычно. */
   offFormulary?: boolean;
+  draftId?: string;
 }
 export interface VitalFields {
   hr?: number | null; pr?: number | null; spo2?: number | null; etco2?: number | null; fico2?: number | null;
@@ -196,7 +199,7 @@ export interface VitalFields {
   sourceMonitorId?: string | null; sourceMachineId?: string | null;
   thumbnailMonitor?: string | null; thumbnailMachine?: string | null;
 }
-export interface VitalTick extends Syncable, VitalFields { caseId: string; at: string;
+export interface VitalTick extends Syncable, VitalFields { caseId: string; at: string; draftId?: string;
   /** Запись сохранена больше чем через 1 ч после времени измерения: время сохранения и инициалы. */
   lateEntry?: { savedAt: string; by: string } | null }
 export interface Infusion extends Syncable {
@@ -588,7 +591,7 @@ export function assertGasCompatible(existing: (VitalFields & { id?: string }) | 
 
 export async function upsertVitalTick(opts: {
   caseId: string; at: Date | string; patch: Partial<VitalFields>;
-  database?: ChartDB; reason?: string | null; gasReplacement?: string;
+  database?: ChartDB; reason?: string | null; gasReplacement?: string; draftId?: string;
 }): Promise<VitalTick> {
   const d = opts.database ?? db;
   const atIso = typeof opts.at === 'string' ? opts.at : opts.at.toISOString();
@@ -615,12 +618,12 @@ export async function upsertVitalTick(opts: {
   };
   if (existing) {
     const le = Object.keys(clean).length ? await lateOf(existing.lateEntry) : existing.lateEntry;
-    return saveWithAudit(d.vitals, 'VitalTick', fillMapOnVitals({ ...existing, ...clean, ...(le ? { lateEntry: le } : {}) }), { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
+    return saveWithAudit(d.vitals, 'VitalTick', fillMapOnVitals({ ...existing, ...clean, ...(opts.draftId ? { draftId: opts.draftId } : {}), ...(le ? { lateEntry: le } : {}) }), { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
   }
   const le = await lateOf();
   const created = { ...clean };
   if (created.gas === 'none') { delete created.sevoPct; delete created.isoPct; }
-  const rec: VitalTick = fillMapOnVitals({ ...meta(), caseId: opts.caseId, at: atIso, ...created, ...(le ? { lateEntry: le } : {}) });
+  const rec: VitalTick = fillMapOnVitals({ ...meta(), caseId: opts.caseId, at: atIso, ...created, ...(opts.draftId ? { draftId: opts.draftId } : {}), ...(le ? { lateEntry: le } : {}) });
   return saveWithAudit(d.vitals, 'VitalTick', rec, { caseId: opts.caseId, database: d, reason: opts.reason ?? null });
 }
 
