@@ -218,7 +218,16 @@ export function putMark(mark: UnsavedMark) {
   emit();
 }
 
+let weightResolved: ((caseId: string) => void) | undefined;
+export function onWeightConflictResolved(fn: (caseId: string) => void) { weightResolved = fn; }
+
 export function dropMark(key: string) {
+  const removed = marks.get(key);
+  if (removed?.serverConflict && removed.caseId && (removed.path || removed.field) === 'weightKg') {
+    const caseId = removed.caseId;
+    // Вне текущей транзакции: пересчитать дозы, сохранённые без расчёта.
+    setTimeout(() => weightResolved?.(caseId), 0);
+  }
   const had = marks.delete(key);
   persistedMarks.delete(key);
   try { localStorage.removeItem(markKey(key)); } catch { /* ignore */ }

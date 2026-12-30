@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, newCase, saveWithAudit, type CaseRec, type Stage } from '../db/db';
+import { db, newCase, workingWeight, saveWithAudit, type CaseRec, type Stage } from '../db/db';
 import { SPECIES_RU, parseNum, fmt } from '../core/logic';
 import { HeaderScreen } from './HeaderScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -54,8 +54,9 @@ function useOnline() { const [o, setO] = useState(navigator.onLine); useEffect((
 const hhmm = (d: Date) => d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
 export function subtitle(c: CaseRec) {
-  const w = parseNum(c.weightKg);
-  return [Number.isFinite(w) ? `${fmt(w)} кг` : null, c.ageText || null, SEX_RU[c.sex] ?? null, c.asaClass ? `ASA ${c.asaClass}${c.asaEmergency ? 'E' : ''}` : null].filter(Boolean).join(' · ') || 'Новая карта';
+  const weight = workingWeight(c);
+  const w = parseNum(weight);
+  return [weight === null ? 'Сначала выберите вес' : Number.isFinite(w) ? `${fmt(w)} кг` : null, c.ageText || null, SEX_RU[c.sex] ?? null, c.asaClass ? `ASA ${c.asaClass}${c.asaEmergency ? 'E' : ''}` : null].filter(Boolean).join(' · ') || 'Новая карта';
 }
 
 export function App() {

@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { notePulledCase } from '../ui/unsaved';
-import { db as defaultDb, uuid, type ChartDB, type AuditEntry } from '../db/db';
+import { db as defaultDb, uuid, workingWeight, type ChartDB, type AuditEntry } from '../db/db';
 import { SYNC_TABLES, decideMerge, seenKeyOf, fromRemote, naturalKey, newer, toRemote, parseCursor, SyncHttpError, errorBrief, type Cursor, type LocalRow, type PushResult, type RemoteRow, type RemoteTable, type SyncStep, type SyncTable } from './core';
 import type { SyncClient } from './client';
 
@@ -31,6 +31,8 @@ export async function queueAllForSend(d: ChartDB = defaultDb): Promise<number> {
 async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], failed: FailedItem[]): Promise<{ sent: LocalRow[]; rejected: Set<string>; results?: PushResult[] }> {
   const remote: RemoteRow[] = []; const ok: LocalRow[] = [];
   for (const r of chunk) {
+    // До выбора веса введения этой карты остаются в очереди и уйдут следующей синхронизацией.
+    if (t === 'drugAdmins' && workingWeight({ id: String(r.caseId), weightKg: '' }) === null) continue;
     try { remote.push(toRemote(t, r)); ok.push(r); } catch (e) { failed.push({ key: `${t}:${r.id}`, step: 'push', error: errorBrief(e) }); }
   }
   if (!remote.length) return { sent: [], rejected: new Set() };

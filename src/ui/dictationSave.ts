@@ -1,5 +1,5 @@
 import { trackWrite } from './unsaved';
-import { db, assertGasCompatible, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, saveWithAudit, uuid, upsertVitalTick, type CaseRec, type Drug, type DrugPhase } from '../db/db';
+import { db, assertGasCompatible, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, workingWeight, saveWithAudit, uuid, upsertVitalTick, type CaseRec, type Drug, type DrugPhase } from '../db/db';
 import type { DictItem } from '../core/dictation';
 import { casePatchFor, drugAdminNote, voiceValuesToTickPatch } from '../core/dictationApply';
 import { displayDrugName, isOffFormulary } from '../core/formulary';
@@ -66,7 +66,7 @@ async function saveDictationNow(p: DictationSave): Promise<void> {
         note: drugAdminNote(it),
         ...(it.volumeMl ? { manualOverride: true, overrideReason: 'назван голосом', volumeMl: Number(it.volumeMl.replace(',', '.')) } : {}),
       };
-      await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin(row, c.weightKg), { caseId: c.id, reason: 'голосом' });
+      await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin(row, workingWeight(c) ?? ''), { caseId: c.id, reason: 'голосом' });
     }
     if (vitals && Object.keys(vitals).length) {
       await upsertVitalTick({ caseId: c.id, at, patch: vitals, reason: 'голосом', gasReplacement: p.gasReplacement, draftId });

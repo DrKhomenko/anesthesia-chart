@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, type CaseRec, type Drug, type DrugAdmin, type DrugPhase } from '../db/db';
+import { db, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, recalcAdmin, workingWeight, type CaseRec, type Drug, type DrugAdmin, type DrugPhase } from '../db/db';
 import { fmt, parseNum } from '../core/logic';
 import { TimePicker, Field } from './pickers';
 import { AdminRow, CalcCard, CONC, DoseBlock, ROUTES, ROUTE_CHIP } from './PremedScreen';
@@ -37,7 +37,7 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
     onSaved('saved');
     return saved;
   };
-  const patch = (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => persist(recalcAdmin({ ...row, ...p }, c.weightKg), reason);
+  const patch = (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => persist(recalcAdmin({ ...row, ...p }, workingWeight(c) ?? ''), reason);
   const addDrug = async (d: Drug) => {
     const row = newDrugAdmin(c, d, { phase });
     await persist(row);
@@ -84,10 +84,10 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
         <TimePicker label="Время введения" value={selected.givenAt} onChange={iso => void patch(selected, { givenAt: iso })} />
         <Field label="Ввёл" value={selected.givenBy} onChange={v => void patch(selected, { givenBy: v })} placeholder="фамилия" />
       </div>
-      <DoseBlock a={selected} weightKg={c.weightKg} onPatch={p => void patch(selected, p)}
+      <DoseBlock a={selected} weightKg={workingWeight(c)} onPatch={p => void patch(selected, p)}
         min={formulary?.minDose} max={formulary?.maxDose} recent={recentFor(selected.drugId)} />
     </section>}
-    {selected && <CalcCard a={selected} weightKg={c.weightKg} onPatch={(p, reason) => void patch(selected, p, reason)} />}
+    {selected && <CalcCard a={selected} weightKg={workingWeight(c)} onPatch={(p, reason) => void patch(selected, p, reason)} />}
     {pick && <Overlay className="ov" onClick={() => { setPick(false); setAdding(null); }}>
       <div className="sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Препарат">
         <div className="grab" /><div className="sh">Выбрать препарат</div>

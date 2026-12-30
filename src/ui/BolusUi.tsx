@@ -1,3 +1,6 @@
+import { workingWeight } from '../db/db';
+import { ChooseWeight } from './ServerConflictChoice';
+import { useUnsavedMarks } from './unsaved';
 import { useState } from 'react';
 import { meta, uuid, type CaseRec, type Infusion } from '../db/db';
 import { fmt, fmtTime, parseNum } from '../core/logic';
@@ -23,11 +26,12 @@ function rateText(inf: Infusion, weightKg: string): string {
 export function BolusRow({ inf, c, onEdit, onStopEarly, onDelete }: {
   inf: Infusion; c: CaseRec; onEdit: () => void; onStopEarly: () => void; onDelete: () => void;
 }) {
+  useUnsavedMarks();
   const end = bolusEnd(inf);
   const running = !inf.bolus?.interrupted && !!end && new Date(end).getTime() > Date.now();
   return <div className={`inf-row bolus-row ${running ? 'on' : ''}`}>
     <div className="inf-main"><b>{bolusLabel(inf)}</b></div>
-    <div className="muted small">{rateText(inf, c.weightKg)}{running ? ' · идёт' : ''}</div>
+    <div className="muted small">{rateText(inf, workingWeight(c) ?? '')}{workingWeight(c) === null && <> <ChooseWeight caseId={c.id} /></>}{running ? ' · идёт' : ''}</div>
     {inf.bolus?.interrupted && <div className="muted small">план: {fmt(parseNum(inf.segments.find(s => s.isBolus)?.bolusVolumeMl ?? ''), 1)} мл</div>}
     <div className="row inf-actions">
       <button type="button" className="btn sm sec" onClick={onEdit}>Изменить</button>
@@ -42,6 +46,7 @@ export function BolusHints({ c, review }: { c: CaseRec; review: string | null })
     <div>{HYPOTENSION_HINT}</div>
     <div>{anesthesiaRateHint(c.species)}</div>
     {review && <div>{review}</div>}
+    <ChooseWeight caseId={c.id} />
   </div>;
 }
 
@@ -57,7 +62,8 @@ export function BolusSheet({ c, draft, defaultLine, onCancel, onSave }: {
   const [by, setBy] = useState(draft?.bolus?.by ?? c.anesthesiologist ?? '');
   const mlN = parseNum(ml), minN = parseNum(mins);
   const ok = !!name.trim() && mlN > 0 && minN > 0;
-  const w = parseNum(c.weightKg);
+  useUnsavedMarks();
+  const w = parseNum(workingWeight(c));
   const preview = ok ? [
     `${fmt(mlN / minN * 60, 1)} мл/ч`,
     w > 0 ? `${fmt(mlN / w, 1)} мл/кг` : null,
@@ -89,6 +95,7 @@ export function BolusSheet({ c, draft, defaultLine, onCancel, onSave }: {
           <Field label="Кто" value={by} onChange={setBy} placeholder="инициалы" />
         </div>
         {preview && <div className="muted small">{preview}</div>}
+        <ChooseWeight caseId={c.id} />
         <div className="fluid-hints muted small">
           <div>{HYPOTENSION_HINT}</div>
           <div>{anesthesiaRateHint(c.species)}</div>

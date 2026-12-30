@@ -40,7 +40,18 @@ export async function caseForWrite(id: string): Promise<CaseRec | undefined> {
 }
 
 export async function writeCaseChanges(id: string, current: CaseRec, patch: Partial<CaseRec>, reason?: string): Promise<CaseRec> {
-  return saveWithAudit(db.cases, 'Case', { ...current, ...patch }, { caseId: id, reason: reason ?? null });
+  let next: CaseRec = { ...current, ...patch };
+  const conflicts = unsavedMarks().filter(m => m.serverConflict && m.entityType === 'Case' && m.caseId === id);
+  if (conflicts.length) {
+    // Диктовка и запись показателей не выбирают вес за врача: спорные поля остаются в базе как были.
+    const stored = await db.cases.get(id);
+    const changed = flattenLeaves(patch);
+    for (const m of conflicts) {
+      const path = m.path || m.field;
+      if (stored && path && !(path in changed)) next = writePath(next, path, readPath(stored, path));
+    }
+  }
+  return saveWithAudit(db.cases, 'Case', next, { caseId: id, reason: reason ?? null });
 }
 
 /** Вызывать после успешной транзакции, чтобы экран не затёр записанные данные. */

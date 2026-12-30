@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import { noteWriteFailed, noteWriteSaved, trackWrite } from '../ui/unsaved';
+import { noteWriteFailed, noteWriteSaved, onWeightConflictResolved, trackWrite, unsavedMarks } from '../ui/unsaved';
 import type { Species, DoseUnit, ConcUnit, VitalParam, ExamLabParam } from '../core/logic';
 import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, attachMapToPatch, fillMapOnVitals } from '../core/logic';
 import type { InfusionSegment } from '../core/infusions';
@@ -182,6 +182,8 @@ export interface DrugAdmin extends Syncable {
   manualOverride: boolean; overrideReason: string | null;
   route: RouteRu; givenAt: string; givenBy: string; note: string;
   repeatOfId: string | null; nextDueAt: string | null;
+  /** Доза сохранена при конфликте веса без расчёта мг и мл. После выбора веса будет пересчитана. */
+  pendingWeight?: boolean;
   /** Препарат не из утверждённого справочника. Старые записи без поля открываются как обычно. */
   offFormulary?: boolean;
   draftId?: string;
@@ -351,6 +353,10 @@ const SKIP = new Set(['updatedAt', 'version', 'syncState', 'deviceId']);
 /** Единая точка записи: сохраняет, поднимает version, ставит «ждёт отправки», пишет историю правок по каждому полю. */
 export async function saveWithAudit<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
   if ((opts.database ?? db) !== db) return saveWithAuditNow(table, entityType, next, opts);
+  if (entityType === 'DrugAdmin') {
+    const a = next as unknown as DrugAdmin;
+    if (!a.deletedAt && workingWeight({ id: a.caseId, weightKg: a.weightKgUsed }) === null) next = recalcAdmin(a, '') as unknown as T;
+  }
   return trackWrite(entityType + ':' + next.id, async () => {
     const existed = await table.get(next.id);
     try {
@@ -468,11 +474,41 @@ export async function persistenceStatus(): Promise<boolean> {
   try { return navigator.storage?.persisted ? await navigator.storage.persisted() : false; } catch { return false; }
 }
 
+/** Единственный источник веса для расчётов. При открытом конфликте веса с сервером расчётов нет. */
+export function workingWeight(c: Pick<CaseRec, 'id' | 'weightKg'>): string | null {
+  const conflict = unsavedMarks().some(m => m.serverConflict && m.entityType === 'Case' && m.caseId === c.id && (m.path || m.field) === 'weightKg');
+  return conflict ? null : c.weightKg;
+}
+
 export function recalcAdmin(row: DrugAdmin, weightKg: string): DrugAdmin {
+  if (workingWeight({ id: row.caseId, weightKg }) === null) {
+    // Введённая доза сохраняется, но без расчёта от неподтверждённого веса.
+    const manual = row.manualOverride ? row.volumeMl : null;
+    return { ...row, weightKgUsed: '', totalMg: null, volumeMl: manual, pendingWeight: true };
+  }
   const r = calcDose({ weightKg, dose: row.doseValue, doseUnit: row.doseUnit, concentration: row.concentration, concUnit: row.concentrationUnit });
   const totalMg = r.ok ? r.totalMg : null;
   const volumeMl = r.ok && !row.manualOverride ? r.volumeMl : row.manualOverride ? row.volumeMl : null;
-  return { ...row, weightKgUsed: weightKg, totalMg, volumeMl };
+  const next = { ...row, weightKgUsed: weightKg, totalMg, volumeMl };
+  delete next.pendingWeight;
+  return next;
+}
+
+onWeightConflictResolved(caseId => {
+  void db.transaction('rw', db.cases, db.drugAdmins, db.audit, async () => {
+    const c = await db.cases.get(caseId);
+    if (!c) return;
+    const w = workingWeight(c);
+    if (w === null) return;
+    const rows = await db.drugAdmins.where('caseId').equals(caseId).filter(a => !!a.pendingWeight && !a.deletedAt).toArray();
+    for (const row of rows) await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin(row, w), { caseId, reason: 'пересчёт после выбора веса' });
+  }).catch(e => { console.error('Не удалось пересчитать дозы после выбора веса', e); });
+});
+
+/** Копия введения для экспорта: при конфликте веса без расчётных величин. */
+export function adminForOutput(a: DrugAdmin): DrugAdmin {
+  if (workingWeight({ id: a.caseId, weightKg: a.weightKgUsed }) !== null && !a.pendingWeight) return a;
+  return { ...a, totalMg: null, volumeMl: a.manualOverride ? a.volumeMl : null, weightKgUsed: '', weightConflict: 'вес не выбран' } as DrugAdmin;
 }
 
 export function newDrugAdmin(c: CaseRec, d: Drug, opts: { repeatOfId?: string | null; givenAt?: string; phase?: DrugPhase } = {}): DrugAdmin {
@@ -481,14 +517,14 @@ export function newDrugAdmin(c: CaseRec, d: Drug, opts: { repeatOfId?: string | 
   const conc = resolveConcentration(d.name, d);
   const row: DrugAdmin = {
     ...meta(), caseId: c.id, drugId: d.id, drugNameSnapshot: name, genericNameSnapshot: d.genericName,
-    phase: opts.phase ?? 'premed', doseValue: '', doseUnit: d.doseUnit, weightKgUsed: c.weightKg,
+    phase: opts.phase ?? 'premed', doseValue: '', doseUnit: d.doseUnit, weightKgUsed: workingWeight(c) ?? '',
     concentration: conc.concentration, concentrationUnit: conc.concentrationUnit,
     totalMg: null, volumeMl: null, manualOverride: false, overrideReason: null,
     route: d.defaultRoutes[0] ?? 'в/в', givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || '',
     note: '', repeatOfId: opts.repeatOfId ?? null, nextDueAt: null,
     ...(isOffFormulary(d.name) ? { offFormulary: true } : {}),
   };
-  return recalcAdmin(row, c.weightKg);
+  return recalcAdmin(row, workingWeight(c) ?? '');
 }
 
 /** Введение по названию, без записи в db.drugs. Имя сводится к утверждённому, если это синоним. */
@@ -498,14 +534,14 @@ export function newNamedDrugAdmin(c: CaseRec, rawName: string, opts: { givenAt?:
   const conc = resolveConcentration(name, null);
   const row: DrugAdmin = {
     ...meta(), caseId: c.id, drugId: '', drugNameSnapshot: name, genericNameSnapshot: '',
-    phase: opts.phase ?? 'premed', doseValue: '', doseUnit: 'mg/kg', weightKgUsed: c.weightKg,
+    phase: opts.phase ?? 'premed', doseValue: '', doseUnit: 'mg/kg', weightKgUsed: workingWeight(c) ?? '',
     concentration: conc.concentration, concentrationUnit: conc.concentrationUnit,
     totalMg: null, volumeMl: null, manualOverride: false, overrideReason: null,
     route: 'в/в', givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || '',
     note: '', repeatOfId: null, nextDueAt: null,
     ...(off ? { offFormulary: true } : {}),
   };
-  return recalcAdmin(row, c.weightKg);
+  return recalcAdmin(row, workingWeight(c) ?? '');
 }
 
 /** Повтор введения: та же доза, объём и путь, время — сейчас. Этап — текущий, если это этап введения. */
@@ -521,14 +557,14 @@ export function repeatDrugAdmin(c: CaseRec, row: DrugAdmin, opts: { givenAt?: st
   }
   const next: DrugAdmin = {
     ...meta(), caseId: c.id, drugId: row.drugId, drugNameSnapshot: row.drugNameSnapshot, genericNameSnapshot: row.genericNameSnapshot,
-    phase, doseValue: row.doseValue, doseUnit: row.doseUnit, weightKgUsed: c.weightKg || row.weightKgUsed,
+    phase, doseValue: row.doseValue, doseUnit: row.doseUnit, weightKgUsed: workingWeight(c) === null ? '' : workingWeight(c) || row.weightKgUsed,
     concentration, concentrationUnit,
     totalMg: row.totalMg, volumeMl: row.volumeMl, manualOverride: row.manualOverride, overrideReason: row.overrideReason,
     route: row.route, givenAt: opts.givenAt ?? now(), givenBy: c.anesthesiologist || c.anesthetist || row.givenBy,
     note: '', repeatOfId: row.repeatOfId ?? row.id, nextDueAt: null,
     ...(row.offFormulary ? { offFormulary: true } : {}),
   };
-  return recalcAdmin(next, c.weightKg || row.weightKgUsed);
+  return recalcAdmin(next, workingWeight(c) === null ? '' : workingWeight(c) || row.weightKgUsed);
 }
 
 /** Добавить породу (с дедупликацией по виду, реактивация скрытой). */

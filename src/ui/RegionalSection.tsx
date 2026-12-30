@@ -1,3 +1,6 @@
+import { workingWeight } from '../db/db';
+import { ChooseWeight } from './ServerConflictChoice';
+import { useUnsavedMarks } from './unsaved';
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -30,10 +33,12 @@ export function RegionalSection({ c, onSaved, compact, phase }: {
   const catalog = clinicLocalAnesthetics(clinic);
   const names = clinicBlockNames(clinic);
   const [edit, setEdit] = useState<'new' | RegionalBlock | null>(null);
-  const sources = useMemo(() => [
-    ...anestheticSourcesFromBlocks(rows, c.weightKg),
+  useUnsavedMarks();
+  const weight = workingWeight(c);
+  const sources = useMemo(() => weight === null ? [] : [
+    ...anestheticSourcesFromBlocks(rows, weight),
     ...anestheticSourcesFromAdmins(admins),
-  ], [rows, admins, c.weightKg]);
+  ], [rows, admins, weight]);
   const warnNames = useMemo(() => {
     const n: string[] = [];
     for (const b of rows) for (const a of b.anesthetics ?? []) if (a.name) n.push(a.name);
@@ -59,7 +64,7 @@ export function RegionalSection({ c, onSaved, compact, phase }: {
               <span className="inf-rate">{fmtTime(new Date(b.at))}{b.side ? ` · ${sideLabel(b.side)}` : ''}</span>
             </div>
             {(b.anesthetics ?? []).filter(a => a.name || a.volumeMl || a.concentrationPct).map((a, i) =>
-              <div key={i} className="muted small">{formatAnestheticLine(a, c.weightKg)}</div>)}
+              <div key={i} className="muted small">{formatAnestheticLine(a, weight)}{weight === null && <> · <ChooseWeight caseId={c.id} /></>}</div>)}
             {!compact && (b.adjuvant || b.guidance || b.note) && (
               <div className="muted small">
                 {[b.guidance ? guidanceLabel(b.guidance) : '', b.adjuvant ? `адъювант: ${b.adjuvant}` : '', b.note].filter(Boolean).join(' · ')}
@@ -137,8 +142,9 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
     ? { ...b, anesthetics: lines, deletedAt: null }
     : b);
   if (!draft) preview.push({ anesthetics: lines } as RegionalBlock);
-  const sources = [
-    ...anestheticSourcesFromBlocks(preview, c.weightKg),
+  const weight = workingWeight(c);
+  const sources = weight === null ? [] : [
+    ...anestheticSourcesFromBlocks(preview, weight),
     ...anestheticSourcesFromAdmins(admins),
   ];
   const warns = overMaxWarnings(lines.map(l => l.name), sources, catalog, drugs);
@@ -178,7 +184,7 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
         </div>
         {lines.map((line, i) => {
           const mg = localAnestheticMg(line.concentrationPct, line.volumeMl);
-          const per = mgPerKg(mg, c.weightKg);
+          const per = mgPerKg(mg, weight);
           return <div key={i} className="reg-anest">
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <div className="fl">{lines.length > 1 ? `Анестетик ${i + 1}` : 'Местный анестетик'}</div>
@@ -195,7 +201,7 @@ function BlockSheet({ c, draft, phase, names, catalog, drugs, admins, others, on
               <NumPadField label="Объём, мл" value={line.volumeMl} active={pad?.i === i && pad.field === 'volumeMl'}
                 onFocus={() => setPad({ i, field: 'volumeMl' })} />
             </div>
-            <div className="muted small">{mg != null ? `${formatMg(mg)}${per != null ? ` · ${formatMgKg(per)}` : c.weightKg ? '' : ' · вес не указан'}` : 'мг посчитаются из % и мл'}</div>
+            <div className="muted small">{mg != null ? `${formatMg(mg)}${per != null ? ` · ${formatMgKg(per)}` : weight === null || weight ? '' : ' · вес не указан'}` : 'мг посчитаются из % и мл'}{weight === null && <> · <ChooseWeight caseId={c.id} /></>}</div>
           </div>;
         })}
         {lines.length < 2 && <button type="button" className="btn sm sec" onClick={() => setLines(xs => [...xs, EMPTY_LINE()])}>+ Второй анестетик (смесь)</button>}

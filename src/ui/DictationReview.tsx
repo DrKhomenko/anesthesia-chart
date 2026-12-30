@@ -1,3 +1,5 @@
+import { workingWeight } from '../db/db';
+import { ChooseWeight } from './ServerConflictChoice';
 import type { DrugPhase, CaseRec } from '../db/db';
 import { itemTitle, type DictItem, type DictRoute } from '../core/dictation';
 import { casePatchFor } from '../core/dictationApply';
@@ -54,10 +56,12 @@ export function DictationReview({ c, items, removed, onToggle, phase, onPhase, a
         const line = off ? undefined : itemDoubtLine(it);
         const doubt = !!line && !accepted.has(k);
         const ready = drugAcceptReady(it);
-        const ml = off ? null : dictDrugVolume(it, c.weightKg, catalog);
+        const dictWeight = workingWeight(c);
+        const ml = off || dictWeight === null ? null : dictDrugVolume(it, dictWeight, catalog);
         return <div key={k} className={`vrow ${doubt ? 'doubt' : ''} ${off ? 'off' : ''}`} ref={el => bindDoubt?.(el, doubt)}>
           <div className="vh">
             <b>{it.kind === 'drug' ? dictDrugTitle(it, ml) : itemTitle(it)}</b>
+            {!off && it.kind === 'drug' && dictWeight === null && <ChooseWeight caseId={c.id} />}
             {!off && <span className="vsrc">из: «{src(it.raw)}»</span>}
             {!off && !doubt && <button type="button" className="vdrop" onClick={() => onToggle(k)}>Не записывать</button>}
             {off && <button type="button" className="vdrop" onClick={() => onToggle(k)}>Вернуть</button>}
@@ -70,7 +74,7 @@ export function DictationReview({ c, items, removed, onToggle, phase, onPhase, a
               <input inputMode="decimal" value={it.doseValue ?? ''} placeholder="мг/кг" aria-label="Доза"
                 onChange={e => onPatch(k, { ...(drafts[k] ?? {}), doseValue: e.target.value.replace('.', ','), doseUnit: drafts[k]?.doseUnit ?? it.doseUnit ?? 'mg/kg' })} />
             </label>
-            <div className="dc-ml" aria-live="polite"><span>Объём, мл</span><b>{ml ?? '—'}</b></div>
+            <div className="dc-ml" aria-live="polite"><span>Объём, мл</span><b>{dictWeight === null ? <ChooseWeight caseId={c.id} /> : ml ?? '—'}</b></div>
             <div className="seg dc-unit">{(['mg/kg', 'mcg/kg'] as const).map(u =>
               <button key={u} type="button" className={(it.doseUnit ?? 'mg/kg') === u ? 'on' : ''}
                 onClick={() => onPatch(k, { ...(drafts[k] ?? {}), doseUnit: u })}>{u === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}</button>)}

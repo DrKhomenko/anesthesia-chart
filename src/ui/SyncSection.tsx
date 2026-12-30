@@ -1,7 +1,8 @@
 import { BrandLoginLogo } from './brand';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, getLocalSettings, persistenceStatus, type LocalSettings } from '../db/db';
+import { adminForOutput, db, getLocalSettings, persistenceStatus, workingWeight, type CaseRec, type DrugAdmin, type LocalSettings } from '../db/db';
+import { unsavedMarks } from './unsaved';
 import { countPending } from '../sync/engine';
 import { isSyncRunning, migrateSyncSettings, onSyncChange, runSync, syncSignIn, syncSignOut } from '../sync/run';
 import { describeSyncError, storedSyncError, hostOf, SERVER_LABEL, ruRecords } from '../sync/core';
@@ -16,6 +17,12 @@ async function downloadAllCases(): Promise<void> {
     for (const t of names) out[t] = await db.table(t).toArray();
     return out;
   });
+  tables.cases = (tables.cases as CaseRec[]).map(c => {
+    if (workingWeight(c) !== null) return c;
+    const m = unsavedMarks().find(m => m.serverConflict && m.entityType === 'Case' && m.caseId === c.id && (m.path || m.field) === 'weightKg')!;
+    return { ...c, weightKg: null, weightConflict: { status: 'вес не выбран', local: m.value, server: m.serverValue ?? null } };
+  });
+  tables.drugAdmins = (tables.drugAdmins as DrugAdmin[]).map(adminForOutput);
   // Локальные настройки входа не экспортируются.
   const json = JSON.stringify({ exportedAt: new Date().toISOString(), tables }, (key, value) => {
     if (key === 'localSettings' || /token|password|passwd|secret|api[_-]?key|anon[_-]?key|authorization|credentials/i.test(key)) return undefined;

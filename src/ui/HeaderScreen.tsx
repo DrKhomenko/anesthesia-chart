@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, uuid, addBreed, type CaseRec } from '../db/db';
+import { db, uuid, addBreed, workingWeight, type CaseRec } from '../db/db';
 import { applyBpChange, checkWeight, checkLimit, fmt, parseNum, type Species, type ExamLabLimit } from '../core/logic';
 import { useCaseDraft } from './useCase';
 import { ServerConflictChoice } from './ServerConflictChoice';
@@ -21,10 +21,11 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
   const examLimits = (useLiveQuery(() => db.examLabLimits.toArray(), []) ?? []) as ExamLabLimit[];
   if (!c) return <div className="main muted">Загрузка…</div>;
   const u = <K extends keyof CaseRec>(k: K) => (v: CaseRec[K]) => update({ [k]: v } as Partial<CaseRec>);
-  const wc = checkWeight(c.species, c.weightKg, limits.map(l => ({ species: l.species, minKg: l.minKg, maxKg: l.maxKg })));
-  const wClin = checkLimit(c.species, 'weightKg', c.weightKg, examLimits);
+  const weight = workingWeight(c);
+  const wc = checkWeight(c.species, weight ?? '', limits.map(l => ({ species: l.species, minKg: l.minKg, maxKg: l.maxKg })));
+  const wClin = checkLimit(c.species, 'weightKg', weight ?? '', examLimits);
   const confirmed = !!c.weightConfirmedAt;
-  const wcls = wc.state === 'ok' ? 'okb' : wc.state === 'invalid' ? 'errb' : wc.state === 'warn' && !confirmed ? 'warnb' : wClin.state === 'warn' && !confirmed ? 'warnb' : '';
+  const wcls = weight === null ? '' : wc.state === 'ok' ? 'okb' : wc.state === 'invalid' ? 'errb' : wc.state === 'warn' && !confirmed ? 'warnb' : wClin.state === 'warn' && !confirmed ? 'warnb' : '';
 
   const fields: unknown[] = [c.patientName, c.weightKg, c.sex, c.ageText, c.breed || c.ownerName, c.diagnosis, c.operation, c.allergiesNotes,
     c.surgeon, c.assistant, c.anesthesiologist, c.anesthetist, c.asaClass, c.baselineVitals.tempC, c.baselineVitals.hr, c.baselineVitals.rr, c.baselineVitals.crtSec,
@@ -62,22 +63,22 @@ export function HeaderScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
         <div className="g g-weight" style={{ marginTop: 14 }}>
           <label className={`field big ${wcls}`}><span className="fl">Вес, кг</span>
             <input inputMode="decimal" autoComplete="off" value={c.weightKg} placeholder="—" onChange={e => update({ weightKg: e.target.value, weightConfirmedAt: null })} />
-            {wClin.state === 'warn' && (wc.state === 'ok' || wc.state === 'not-configured') && <span className="lh w">{wClin.message}</span>}
-            {wClin.state === 'not-configured' && c.weightKg && wc.state !== 'warn' && wc.state !== 'invalid' && <span className="lh">не настроено</span>}
+            {weight !== null && wClin.state === 'warn' && (wc.state === 'ok' || wc.state === 'not-configured') && <span className="lh w">{wClin.message}</span>}
+            {weight !== null && wClin.state === 'not-configured' && c.weightKg && wc.state !== 'warn' && wc.state !== 'invalid' && <span className="lh">не настроено</span>}
           </label>
           <ServerConflictChoice caseId={id} paths={['weightKg']} />
           <CatalogPick label="Порода" value={c.breed} onChange={u('breed')} items={breedItems} placeholder="начните вводить"
             onAdd={async name => { const r = await addBreed(c.species, name); if (r.ok || r.breed) update({ breed: r.ok ? r.breed.name : (r.breed?.name ?? name) }); }} />
           <Field label="Владелец" value={c.ownerName} onChange={u('ownerName')} />
         </div>
-        {wc.state === 'warn' && !confirmed && <div className="warn" style={{ marginTop: 12 }}>
+        {weight !== null && wc.state === 'warn' && !confirmed && <div className="warn" style={{ marginTop: 12 }}>
           <b>Проверьте вес:</b> {wc.message}. {wc.hint}
           <div className="row" style={{ marginTop: 10 }}>
             {wc.hint && <button className="btn sm sec" onClick={() => { const w = parseNum(c.weightKg); const m = wc.hint!.includes('лишний') ? w / 10 : w * 10; update({ weightKg: fmt(m) }); }}>Исправить</button>}
             <button className="btn sm ghost" onClick={() => update({ weightConfirmedAt: new Date().toISOString() })}>Вес верный</button></div></div>}
-        {wc.state === 'warn' && confirmed && <div className="note" style={{ marginTop: 12 }}>Вес вне рамок подтверждён врачом в {new Date(c.weightConfirmedAt!).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}.</div>}
-        {wc.state === 'invalid' && <div className="warn" style={{ marginTop: 12 }}>{wc.message}</div>}
-        {wc.state === 'not-configured' && <div className="note" style={{ marginTop: 12 }}>Рамки веса для этого вида не настроены, поэтому проверка опечаток не делается. <button className="link" onClick={() => go('/settings')}>Настроить</button></div>}
+        {weight !== null && wc.state === 'warn' && confirmed && <div className="note" style={{ marginTop: 12 }}>Вес вне рамок подтверждён врачом в {new Date(c.weightConfirmedAt!).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}.</div>}
+        {weight !== null && wc.state === 'invalid' && <div className="warn" style={{ marginTop: 12 }}>{wc.message}</div>}
+        {weight !== null && wc.state === 'not-configured' && <div className="note" style={{ marginTop: 12 }}>Рамки веса для этого вида не настроены, поэтому проверка опечаток не делается. <button className="link" onClick={() => go('/settings')}>Настроить</button></div>}
       </section>
       <DiagnosisBlock c={c} icu={icu} onDiagnosis={u('diagnosis')} onOperation={u('operation')} />
       <section className="card"><div className="h">Аллергии и особенности</div>

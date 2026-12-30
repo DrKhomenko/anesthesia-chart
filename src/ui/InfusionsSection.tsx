@@ -3,7 +3,7 @@ import { isIcuDrug } from '../core/icuDrugs';
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  CLINIC_SETTINGS_ID, clinicInfusionUnits, db, meta, saveWithAudit, softDelete, uuid,
+  workingWeight, CLINIC_SETTINGS_ID, clinicInfusionUnits, db, meta, saveWithAudit, softDelete, uuid,
   type CaseRec, type Drug, type Infusion,
 } from '../db/db';
 import { fmtTime } from '../core/logic';
@@ -33,7 +33,7 @@ export function InfusionsSection({ c, onSaved, compact }: { c: CaseRec; onSaved:
   const [bolusStop, setBolusStop] = useState<Infusion | null>(null);
   const cont = rows.filter(r => !isBolusInfusion(r));
   const boluses = rows.filter(r => isBolusInfusion(r)).sort((a, b) => (startedAtOf(a) ?? '').localeCompare(startedAtOf(b) ?? ''));
-  const review = bolusReviewHint(rows, c.weightKg);
+  const review = bolusReviewHint(rows, workingWeight(c));
   const persist = async (row: Infusion, reason?: string) => {
     onSaved('saving');
     await saveWithAudit(db.infusions, 'Infusion', row, { caseId: c.id, reason: reason ?? null });

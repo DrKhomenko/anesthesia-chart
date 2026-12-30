@@ -1,3 +1,5 @@
+import { workingWeight } from '../db/db';
+import { useUnsavedMarks } from './unsaved';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick, lateEntryText } from '../db/db';
 import { SPECIES_RU, fmt, fmtTime } from '../core/logic';
@@ -53,7 +55,9 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
   const tl = computeTimeline({ ...c, firstPremedAt: admins.find(a => a.phase === 'premed')?.givenAt ?? null });
   const ind = c.induction ?? {}; const r = c.recovery ?? {};
   const pv = c.preInductionVitals ?? {}; const bv = c.baselineVitals ?? {};
-  const totals = drugTotals(admins);
+  useUnsavedMarks();
+  const weight = workingWeight(c);
+  const totals = weight === null ? drugTotals(admins.map(a => ({ ...a, totalMg: null, volumeMl: null }))) : drugTotals(admins);
   const series = buildSeries(ticks);
   const qual = r.quality ? `${r.quality}${scale[r.quality - 1] ? ` — ${scale[r.quality - 1]}` : ''}` : '—';
   const transfer = r.transferTo === 'ward' ? 'стационар' : r.transferTo === 'icu' ? 'ОРИТ' : r.transferTo === 'home' ? 'домой' : '—';
@@ -74,7 +78,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       <div><span>Кличка: </span>{v(c.patientName)}</div>
       <div><span>Вид / порода: </span>{SPECIES_RU[c.species]}{c.breed ? `, ${c.breed}` : ''}</div>
       <div><span>Пол / возраст: </span>{SEX_RU[c.sex] ?? '—'}{c.ageText ? `, ${c.ageText}` : ''}</div>
-      <div><span>Вес: </span>{c.weightKg ? `${c.weightKg} кг` : '—'}</div>
+      <div><span>Вес: </span>{weight === null ? 'вес не выбран' : weight ? weight + ' кг' : '—'}</div>
       <div><span>ASA: </span>{c.asaClass ? `${c.asaClass}${c.asaEmergency ? 'E' : ''}` : '—'}</div>
       <div><span>Владелец: </span>{v(c.ownerName)}</div>
       <div><span>Диагноз: </span>{dv.fromIcu ? <>{dv.text} <span className="psub">(из ОРИТ)</span>{dv.manualKept ? <span className="psub"> · в карте записано: {dv.manualKept}</span> : null}</> : v(c.diagnosis)}</div>
@@ -110,7 +114,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
     {admins.length === 0 ? <div className="psub">Нет записей</div> :
       <table><thead><tr><th>Этап</th><th>Время</th><th>Препарат</th><th>Доза</th><th>мл</th><th>мг</th><th>Конц.</th><th>Путь</th><th>Ввёл</th></tr></thead><tbody>
         {admins.map(a => <tr key={a.id}><td>{PHASE_RU[a.phase] ?? a.phase}</td><td>{tm(a.givenAt)}</td><td>{a.drugNameSnapshot}{a.offFormulary ? <> <OffTag /></> : null}</td>
-          <td className="n">{a.doseValue ? `${a.doseValue} ${a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}` : '—'}</td><td className="n">{n(a.volumeMl, 2)}</td><td className="n">{n(a.totalMg, 3)}</td>
+          <td className="n">{a.doseValue ? `${a.doseValue} ${a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг'}` : '—'}</td><td className="n">{(weight === null || a.pendingWeight) && !(a.manualOverride && a.volumeMl != null) ? 'вес не выбран' : n(a.volumeMl, 2)}</td><td className="n">{weight === null || a.pendingWeight ? 'вес не выбран' : n(a.totalMg, 3)}</td>
           <td className="n">{a.concentration != null ? `${fmt(a.concentration, 3)} ${a.concentrationUnit === 'mcg/ml' ? 'мкг/мл' : a.concentrationUnit === 'percent' ? '%' : 'мг/мл'}` : '—'}</td>
           <td>{a.route}</td><td>{v(a.givenBy)}</td></tr>)}
       </tbody></table>}
@@ -168,10 +172,11 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       const vols = infusions.map(i => infusionVolumeMl(i, i.endedAt ?? endAll));
       const known = vols.filter((v): v is number => v != null);
       const bt = bolusTotalMl(infusions);
-      const hint = bolusReviewHint(infusions, c.weightKg);
+      const hint = bolusReviewHint(infusions, weight);
       return <div className="psub">
         {known.length > 0 && <>Всего введено: {formatVolumeMl(known.reduce((a, b) => a + b, 0))} мл{liveBoluses(infusions).length ? `, из них болюсами ${formatVolumeMl(bt)} мл` : ''}{known.length < vols.length ? ' (без инфузий в других единицах)' : ''}</>}
         {hint && <div>{hint}</div>}
+        {weight === null && liveBoluses(infusions).length > 0 && <div>Болюсы, мл/кг: вес не выбран</div>}
       </div>;
     })()}
     <h2>Регионарная анестезия</h2>
@@ -181,7 +186,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
           <td>{tm(b.at)}</td>
           <td>{b.blockName || '—'}</td>
           <td>{sideLabel(b.side)}</td>
-          <td>{(b.anesthetics ?? []).length ? (b.anesthetics ?? []).map(a => formatAnestheticLine(a, c.weightKg)).join('; ') : '—'}</td>
+          <td>{(b.anesthetics ?? []).length ? (b.anesthetics ?? []).map(a => formatAnestheticLine(a, weight) + (weight === null ? ' · мг/кг: вес не выбран' : '')).join('; ') : '—'}</td>
           <td>{guidanceLabel(b.guidance)}</td>
           <td>{b.adjuvant?.trim() || '—'}</td>
           <td>{b.note?.trim() || '—'}</td>
@@ -202,7 +207,7 @@ export function ChartDoc({ c, admins, ticks, infusions = [], blocks = [], clinic
       <h2>Итого по препаратам</h2>
       {totals.length === 0 ? <div className="psub">—</div> :
         <table><thead><tr><th>Препарат</th><th>Введений</th><th>Всего, мг</th><th>Всего, мл</th></tr></thead><tbody>
-          {totals.map(t => <tr key={t.name}><td>{t.name}{t.offFormulary ? <> <OffTag /></> : null}</td><td className="n">{t.count}</td><td className="n">{n(t.totalMg, 3)}</td><td className="n">{n(t.totalMl, 2)}</td></tr>)}
+          {totals.map(t => <tr key={t.name}><td>{t.name}{t.offFormulary ? <> <OffTag /></> : null}</td><td className="n">{t.count}</td><td className="n">{weight === null ? 'вес не выбран' : n(t.totalMg, 3)}</td><td className="n">{weight === null ? 'вес не выбран' : n(t.totalMl, 2)}</td></tr>)}
         </tbody></table>}
       <div className="sign">
         <span>Анестезиолог: <b>{r.signedBy || c.anesthesiologist || '________________'}</b>{r.signedAt ? ` · подписано ${new Date(r.signedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` : ''}</span>
