@@ -1051,3 +1051,44 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 @media (max-width:600px){.volume-conflict-actions{display:grid;grid-template-columns:minmax(0,1fr)}.volume-conflict-actions .btn{width:100%}}
 @media print{.volume-print-blocked>*:not(.volume-print-warning){display:none!important}.volume-print-blocked::before{content:"Сначала решите расхождение";color:#555}}
 .pill.volume-conflict-pill i{background:#e0b100}
+
+/* Внешний вид неразрешённого расхождения объёма */
+:root{--txt-2:var(--mut)}
+:root .prow-wrap.has-volume-conflict .prow > [data-u="мл"],
+:root .prow-wrap.has-volume-conflict .prow > [data-u="мг/кг"],
+:root .prow-wrap.has-volume-conflict .prow > [data-u="всего, мг"],
+:root .prow-wrap.has-volume-conflict .prow > [data-u="мл"]::before,
+:root .prow-wrap.has-volume-conflict .prow > [data-u="мг/кг"]::before,
+:root .prow-wrap.has-volume-conflict .prow > [data-u="всего, мг"]::before{color:var(--txt-2);font-weight:400}
+
+@media screen and (max-width:600px){
+ .volume-conflict-today{display:none}
+ .volume-conflict .volume-conflict-value{white-space:nowrap;overflow-wrap:normal}
+ .prow-wrap.has-volume-conflict .prow,.prow-wrap.has-volume-conflict .prow *{text-align:left}
+}
+
+@media screen and (min-width:961px) and (max-width:1024px) and (min-height:501px){
+ .app>.top:has(.steps){display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto auto;align-items:center;gap:4px 8px;padding-top:8px;padding-bottom:8px}
+ .app>.top:has(.steps)>.to-cards:nth-child(1){grid-area:1/1}
+ .app>.top:has(.steps)>.to-cards:nth-child(2){grid-area:1/2}
+ .app>.top:has(.steps)>.to-cards:nth-child(3){grid-area:1/3}
+ .app>.top:has(.steps)>.net{grid-area:1/4;justify-self:end}
+ .app>.top:has(.steps)>.pill{grid-area:1/5/2/7;justify-self:end}
+ .app>.top:has(.steps):not(:has(>.net))>.pill{grid-area:1/4/2/7}
+ .app>.top:has(.steps)>.pt{grid-area:2/1/3/5;min-width:0}
+ .app>.top:has(.steps)>.dur{grid-area:2/5;justify-self:end}
+ .app>.top:has(.steps)>.clock{grid-area:2/6;justify-self:end}
+ .app>.top:has(.steps)>.steps{grid-area:3/1/4/-1}
+ .app>.top:has(.steps)>.sync-warning{grid-area:4/1/5/-1}
+}
+
+@media screen and (min-width:601px){
+ .app>.volume-conflict-note{flex:0 0 auto;position:relative;margin-bottom:8px;background:var(--field)}
+ .app:has(>.volume-conflict-note)>.main{padding-top:12px;scroll-padding-top:12px}
+ .app:has(>.volume-conflict-note) .main :is(.card,.phead,.prow-wrap,.volume-conflict){scroll-margin-top:12px}
+}
+@media screen and (min-width:601px) and (max-width:820px){
+ .main.main-maint .vtable-wrap{scroll-padding-top:29px}
+ .main.main-maint table.vtable tbody tr,.main.main-maint table.vtable tbody td{scroll-margin-top:4px}
+ .main.main-maint table.vtable{border-collapse:separate;border-spacing:0}
+}

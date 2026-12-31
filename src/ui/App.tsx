@@ -153,7 +153,7 @@ function AppContent() {
           : <span className="muted">введите заново</span>}
         <button type="button" className="btn sm sec" onClick={() => void discardUnsavedMark(m)}>Отбросить</button>
       </div>)}</div>}</>;
-  const noteNotices = <>{unsavedNote && marks.length === 0 && legacy.length === 0 && save !== 'saving' && (route.v !== 'case' || marks.length === 0) && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}</>;
+  const noteNotices = <>{unsavedNote && marks.length === 0 && legacy.length === 0 && save !== 'saving' && (route.v !== 'case' || marks.length === 0) && <div className={"note unsaved-note" + (volumeConflictCount > 0 ? " volume-conflict-note" : "")} role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}</>;
   const addressNotice = <>{typeof location !== 'undefined' && isGithubPagesHost(location.hostname) && <div className="work-addr">Рабочий адрес: <a href={ANESTHESIA_CHART_URL + location.hash}>icu.152-234-212-35.sslip.io</a></div>}</>;
   const unsentCount = syncWarning?.count ?? 0;
   const saveLabel = volumeConflictCount > 0 ? 'Есть расхождение ' + volumeConflictCount : save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете';

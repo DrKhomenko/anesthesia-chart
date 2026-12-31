@@ -30,7 +30,9 @@ const show = (v: string | number | null | undefined) => {
 };
 const time = (v: string | number) => {
   const d = new Date(v);
-  return Number.isFinite(d.getTime()) ? d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'время неизвестно';
+  if (!Number.isFinite(d.getTime())) return 'время неизвестно';
+  const today = d.toDateString() === new Date().toDateString();
+  return <><span className={today ? 'volume-conflict-today' : undefined}>{d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })}, </span>{d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</>;
 };
 
 export function VolumeConflict({ a }: { a: DrugAdmin }) {
@@ -54,8 +56,8 @@ export function VolumeConflict({ a }: { a: DrugAdmin }) {
     } finally { setBusy(false); }
   };
   return <div className="volume-conflict" role="group" aria-label={'Расхождение объёма: ' + a.drugNameSnapshot}>
-    <div>На устройстве: {local} мл <span className="muted">· {time(d.t)}</span>{localNewer && <span aria-label=" новее"> ↑</span>}</div>
-    <div>В базе (новее): {stored} мл <span className="muted">· {time(a.updatedAt)}</span>{dbNewer && <span aria-label=" новее"> ↑</span>}</div>
+    <div className="volume-conflict-value">На устройстве: {local} мл <span className="muted">· {time(d.t)}</span>{localNewer && <span aria-label=" новее"> ↑</span>}</div>
+    <div className="volume-conflict-value">В базе (новее): {stored} мл <span className="muted">· {time(a.updatedAt)}</span>{dbNewer && <span aria-label=" новее"> ↑</span>}</div>
     {d.fields?.reasonDirty && <div className="muted small">Причина на устройстве: {d.fields.reason || '—'} · в базе: {a.overrideReason || '—'}</div>}
     <div className="volume-conflict-actions">
       <button type="button" className="btn sec" disabled={busy} onClick={() => void choose('local')}>Оставить {local}</button>
