@@ -1,4 +1,6 @@
 import { dropVitalMarks } from './unsaved';
+import { RESOLVE_FIRST, useVolumeConflicts } from './VolumeConflict';
+import { recoverVolumeDrafts, volumeConflicts } from './volumeRecovery';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCaseDraft } from './useCase';
@@ -135,7 +137,7 @@ export function RecoveryScreen({ id, onSaved }: { id: string; onSaved: (s: SaveS
     <button className="btn sec" onClick={async () => { await flush(); go(`/case/${c.id}/maintenance`); }}>← Поддержание</button>
     <div style={{ flex: 1 }} />
     <button className="btn pri" onClick={openQuickEntry}>+ Запись</button>
-    <button className="btn sec" onClick={async () => { await flush(); go(`/case/${c.id}/print`); }}>Экспорт PDF</button>
+    <PdfExport c={c.id} flush={flush} />
     <button className="btn pri" onClick={async () => { update({ stage: c.stage === 'closed' ? 'recovery' : 'closed' }); await flush(); }}>{c.stage === 'closed' ? 'Открыть снова' : 'Закрыть карту'}</button>
   </div>
   {quick && <QuickEntrySheet state={quick} caseId={c.id} onCancel={() => setQuick(null)} onDraftDropped={() => { dropVitalMarks(c.id); onSaved('saved'); }} onConfirm={(p, at, gasReplacement, draftId) => saveQuickEntry(p, at, gasReplacement, draftId)}
@@ -154,4 +156,13 @@ function RecoveryTrend({ ticks }: { ticks: VitalTick[] }) {
     <div className="h" style={{ marginBottom: open ? undefined : 0 }}>График показателей<span className="r"><button type="button" className="btn sm sec" onClick={() => setOpen(o => !o)}>{open ? 'Свернуть' : 'Показать'}</button></span></div>
     {open && <TrendChartDark ticks={ticks} />}
   </section>;
+}
+
+function PdfExport({ c, flush }: { c: string; flush: () => Promise<unknown> }) {
+  const blocked = useVolumeConflicts().some(x => x.startsWith(c + '|'));
+  return <><button className="btn sec" disabled={blocked} onClick={async () => {
+    await flush(); await recoverVolumeDrafts();
+    if ((await volumeConflicts()).some(x => x.a.caseId === c)) return;
+    go(`/case/${c}/print`);
+  }}>Экспорт PDF</button>{blocked && <span className="muted small">{RESOLVE_FIRST}</span>}</>;
 }

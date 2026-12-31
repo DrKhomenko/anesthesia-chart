@@ -8,6 +8,8 @@ import { db, patchDrugAdmin, saveWithAudit, softDelete, newDrugAdmin, newNamedDr
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit, type DoseResult } from '../core/logic';
 import { useCaseDraft } from './useCase';
 import { useVolumeAutosave, type AdminPatch } from './useVolumeAutosave';
+import { VolumeConflict } from './VolumeConflict';
+import { VolumeConflictError, isVolumeConflict, parseVolumeDraft, rawVolumeDraft } from '../db/volumeBase';
 import { go, type SaveState } from './App';
 import { requestTimerStart } from './timerStart';
 import { formatInterval, parseIntervalMin } from '../core/timers';
@@ -61,13 +63,13 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
     onSaved('saved');
     return saved;
   };
-  const patch = async (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => {
+  const patch = async (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null, base?: import('../db/volumeBase').VolumeBase) => {
     onSaved('saving');
     try {
-      const saved = await patchDrugAdmin(row, p, workingWeight(c) ?? '', c.id, reason);
+      const saved = await patchDrugAdmin(row, p, workingWeight(c) ?? '', c.id, reason, base ? { base } : undefined);
       onSaved('saved');
       return saved;
-    } catch { onSaved('failed'); /* Ошибка показана через реестр несохранённых изменений. */ }
+    } catch (e) { onSaved('failed'); if (e instanceof VolumeConflictError) throw e; /* Ошибка показана через реестр несохранённых изменений. */ }
   };
   const addDrug = async (d: Drug) => {
     const row = newDrugAdmin(c, d);
@@ -157,7 +159,7 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
     </div>
 
     <div className="g">
-      {selected ? <CalcCard key={selected.id} a={selected} weightKg={workingWeight(c)} onPatch={(p, reason) => patch(selected, p, reason)} />
+      {selected ? <CalcCard key={selected.id} a={selected} weightKg={workingWeight(c)} onPatch={(p, reason, base) => patch(selected, p, reason, base)} />
         : <section className="card"><div className="h">Расчёт дозы</div><div className="muted">Выберите препарат — здесь появится расчёт мг и мл по весу из шапки.</div></section>}
       <section className="card">
         <div className="h">С момента премедикации</div>
@@ -216,7 +218,7 @@ export function AdminRow({ a: stored, on, onSelect, onTimer }: { a: DrugAdmin; o
   const a = derivedAdmin(stored);
   const noWeight = !!a.pendingWeight;
   const unitDose = a.doseUnit === 'mcg/kg' ? 'мкг/кг' : 'мг/кг';
-  return <div className={`prow-wrap ${on ? 'on' : ''}`}>
+  return <div className={`prow-wrap ${on ? 'on' : ''}${isVolumeConflict(stored, parseVolumeDraft(rawVolumeDraft(stored.id))) ? ' has-volume-conflict' : ''}`}>
     <button type="button" className={`prow ${on ? 'on' : ''}`} onClick={onSelect}>
     <div style={{ paddingLeft: 6 }}><div className="pn">{a.drugNameSnapshot}{a.repeatOfId ? <span className="tag" style={{ marginLeft: 6 }}>повтор</span> : null}{a.offFormulary ? <span className="tag neutral" style={{ marginLeft: 6 }}>{OFF_FORMULARY_LABEL}</span> : null}{hasNoDoseFlag(a) ? <span className="tag o" style={{ marginLeft: 6 }}>доза не указана</span> : null}</div>
       <div className="pg">{a.genericNameSnapshot || unitDose}</div>{a.volumeBasis === 'unconfirmed' && <div className="lh w">{CONFIRM_VOLUME_TEXT}</div>}
@@ -232,6 +234,7 @@ export function AdminRow({ a: stored, on, onSelect, onTimer }: { a: DrugAdmin; o
     <div className="pv hid" style={{ fontSize: 15, color: 'var(--sub)' }}>{a.givenBy || '—'}</div>
     </button>
     {noWeight && <ChooseWeight caseId={a.caseId} />}
+    <VolumeConflict a={stored} />
     {onTimer && <button type="button" className="btn sm sec tmr-hit" aria-label="Таймер" onClick={onTimer}>⏱</button>}
   </div>;
 }
@@ -288,15 +291,15 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
       <span className="vol">{a.pendingWeight && !a.manualOverride ? <ChooseWeight caseId={a.caseId} /> : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</span><span className="vunit">мл</span>
     </div>
     <div className="muted small" style={{ marginTop: 4 }}>{a.volumeBasis === 'actual' ? 'Мг считаются по введённому объёму и концентрации.' : 'Вес из шапки карты. Концентрацию можно поправить рядом с дозой — объём пересчитается.'}</div>
-    <button type="button" className="toggle" style={{ marginTop: 12 }} onClick={() => { void auto.flush(); void onPatch({ manualOverride: !a.manualOverride, overrideReason: !a.manualOverride ? reason : a.overrideReason }, a.manualOverride ? 'снята ручная правка объёма' : 'ручная правка объёма')}}>
+    <button type="button" className="toggle" disabled={auto.conflict} style={{ marginTop: 12 }} onClick={() => { void auto.flush(); void onPatch({ manualOverride: !a.manualOverride, overrideReason: !a.manualOverride ? reason : a.overrideReason }, a.manualOverride ? 'снята ручная правка объёма' : 'ручная правка объёма')}}>
       <span>Ручная правка объёма</span>
       <span className={`knob ${a.manualOverride ? 'on' : ''}`}><i /></span>
     </button>
     {a.manualOverride && <div className="g g2" style={{ marginTop: 10 }}>
       <label className="field"><span className="fl">Объём, мл</span>
-        <input inputMode="decimal" value={vol} onFocus={() => { auto.focused.current = true; }} onChange={e => auto.change('volume', e.target.value)} onBlur={auto.blur} /></label>
+        <input inputMode="decimal" disabled={auto.conflict} value={vol} onFocus={() => { auto.focused.current = true; }} onChange={e => auto.change('volume', e.target.value)} onBlur={auto.blur} /></label>
       <label className="field"><span className="fl">Причина правки</span>
-        <input value={reason} placeholder="по желанию" onFocus={() => { auto.focused.current = true; }} onChange={e => auto.change('reason', e.target.value)} onBlur={auto.blur} /></label>
+        <input value={reason} disabled={auto.conflict} placeholder="по желанию" onFocus={() => { auto.focused.current = true; }} onChange={e => auto.change('reason', e.target.value)} onBlur={auto.blur} /></label>
       {auto.error && <div role="alert" style={{ color: 'var(--red-text)', gridColumn: '1 / -1' }}>{auto.error}</div>}
     </div>}
   </section>;

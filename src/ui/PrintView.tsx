@@ -1,5 +1,7 @@
 import { workingWeight, adminDose, derivedAdmin, repeatedVolumeText, regionalZeroValues, hasRegionalZeroConfirmation, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT } from '../db/db';
 import { useUnsavedMarks } from './unsaved';
+import { RESOLVE_FIRST, useVolumeConflicts } from './VolumeConflict';
+import { recoverVolumeDrafts, volumeConflicts } from './volumeRecovery';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, CLINIC_SETTINGS_ID, DEFAULT_CLINIC_NAME, defaultGasOf, recoveryScaleOf, type CaseRec, type DrugAdmin, type Infusion, type RegionalBlock, type VitalTick, lateEntryText } from '../db/db';
 import { SPECIES_RU, fmt, fmtTime } from '../core/logic';
@@ -39,13 +41,15 @@ export function PrintView({ id }: { id: string }) {
     return { c, admins, ticks, clinic, infusions, blocks };
   }, [id]);
   const icu = useIcuClinical(data?.c ?? null);
+  const volumeBlocked = useVolumeConflicts().some(x => x.startsWith(id + '|'));
   if (!data) return <div className="pdoc">Загрузка…</div>;
   if (!data.c) return <div className="pdoc"><MissingCaseCard id={id} returnTo={`/case/${id}/print`} /></div>;
-  return <div className="pdoc">
+  return <div className={'pdoc' + (volumeBlocked ? ' volume-print-blocked' : '')}>
     <div className="pdoc-bar noprint">
       <button className="btn sec" onClick={() => void goToCaseList()}>Карты</button>
       <button className="btn sec" onClick={() => go(`/case/${id}/recovery`)}>← Назад</button>
-      <button className="btn pri" onClick={() => window.print()}>Сохранить PDF / Печать</button>
+      <button className="btn pri" disabled={volumeBlocked} onClick={() => { if (!volumeBlocked) void (async () => { await recoverVolumeDrafts(); if ((await volumeConflicts()).some(x => x.a.caseId === id)) return; window.print(); })(); }}>Сохранить PDF / Печать</button>
+      {volumeBlocked && <span className="muted small">{RESOLVE_FIRST}</span>}
       <span className="pdoc-hint">На iPad/iPhone: «Печать» → жест «развести двумя пальцами» на превью или «Поделиться» → «Сохранить в Файлы». Работает без интернета.</span>
     </div>
     <ChartDoc c={data.c} admins={data.admins} ticks={data.ticks} infusions={data.infusions} blocks={data.blocks} clinicName={data.clinic?.clinicName?.trim() || DEFAULT_CLINIC_NAME} scale={recoveryScaleOf(data.clinic)} defaultGas={defaultGasOf(data.clinic)} icu={icu} />

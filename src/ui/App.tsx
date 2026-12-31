@@ -22,6 +22,7 @@ import { canRetryMark, discardUnsavedMark, retryUnsavedMark } from './unsavedRet
 import { ServerConflictChoice } from './ServerConflictChoice';
 import { Header } from './Header';
 import { hasVolumeDrafts, recoverVolumeDrafts } from './volumeRecovery';
+import { useVolumeConflicts } from './VolumeConflict';
 import { PatientStrip, stripWeight } from './PatientStrip';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
@@ -81,6 +82,7 @@ function AppContent() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [, setSave] = useState<SaveState>('saved');
   const save = useUnsavedState();
+  const volumeConflictCount = useVolumeConflicts().length;
   const unsavedNote = useUnsavedNotes();
   const allMarks = useUnsavedMarks();
   const quota = useQuotaMessage();
@@ -154,15 +156,16 @@ function AppContent() {
   const noteNotices = <>{unsavedNote && marks.length === 0 && legacy.length === 0 && save !== 'saving' && (route.v !== 'case' || marks.length === 0) && <div className="note unsaved-note" role="status" style={{ whiteSpace: 'pre-line' }}>{unsavedNote}</div>}</>;
   const addressNotice = <>{typeof location !== 'undefined' && isGithubPagesHost(location.hostname) && <div className="work-addr">Рабочий адрес: <a href={ANESTHESIA_CHART_URL + location.hash}>icu.152-234-212-35.sslip.io</a></div>}</>;
   const unsentCount = syncWarning?.count ?? 0;
-  const saveLabel = save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете';
+  const saveLabel = volumeConflictCount > 0 ? 'Есть расхождение ' + volumeConflictCount : save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете';
   const weightConflict = allMarks.some(isWeightConflict);
-  const chipLabel = save !== 'saved' ? 'Не сохранено'
+  const chipLabel = volumeConflictCount > 0 ? 'Есть расхождение ' + volumeConflictCount
+    : save !== 'saved' ? 'Не сохранено'
     : unsentCount > 0 ? 'Не отправлено ' + unsentCount
     : weightConflict ? 'Конфликт веса'
     : syncWarning?.off ? 'Синхр. выключена'
     : !online ? 'Нет сети' : 'Сохранено';
   const unsentAge = syncWarning && unsentCount > 0 && syncWarning.oldest !== null ? Math.max(syncWarning.now, Date.now()) - syncWarning.oldest : 0;
-  const dotColor = save !== 'saved' ? ' aging' : unsentAge > 300_000 ? ' late' : unsentAge > 60_000 ? ' aging' : '';
+  const dotColor = volumeConflictCount > 0 || save !== 'saved' ? ' aging' : unsentAge > 300_000 ? ' late' : unsentAge > 60_000 ? ' aging' : '';
   const chipDescription = [weightConflict ? 'Карта не отправлена: конфликт веса. Выберите вес во вкладке «Шапка».' : '', saveLabel, unsavedNote, ...allMarks.map(m => m.text),
     syncWarning ? (syncWarning.off ? 'Синхронизация выключена · не отправлено: ' + unsentCount : 'Не отправлено карт: ' + unsentCount) : '',
     !online ? 'Нет сети' : ''].filter(Boolean).join('. ');
@@ -219,7 +222,7 @@ function AppContent() {
       {route.v === 'case' ? <nav className="steps">{STAGES.map((s, i) =>
         <button key={s.key} className={s.key === route.stage ? 'on' : i < stageIdx ? 'done' : ''} onClick={() => void (async () => { await flushOpenCase(); go(`/case/${route.id}/${s.key}`); })()}>{s.ru}</button>)}</nav>
         : <div style={{ marginLeft: 'auto' }} />}
-      {!phone && !(route.v === 'case' && !cur) && <div title={unsavedNote || undefined} className={`pill ${save === 'saved' ? 'ok' : 'wait'}`}><i /><span className="pill-full">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете'}</span><span className="pill-short">{save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено'}</span></div>}
+      {!phone && !(route.v === 'case' && !cur) && <div title={unsavedNote || undefined} className={`pill ${save === 'saved' && !volumeConflictCount ? 'ok' : 'wait'}${volumeConflictCount ? ' volume-conflict-pill' : ''}`}><i /><span className="pill-full">{volumeConflictCount > 0 ? 'Есть расхождение ' + volumeConflictCount : save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете'}</span><span className="pill-short">{volumeConflictCount > 0 ? 'Есть расхождение ' + volumeConflictCount : save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено'}</span></div>}
       {!phone && sync && <div className="net">{sync}</div>}
       {!phone && tlText && <div className="dur" title="Общая шкала времени">{timelineCompact(tl!).map(x => <span key={x}>{x}</span>)}</div>}
       {!phone && <div className="clock"><span>Сейчас</span><b>{hhmm(now)}</b></div>}

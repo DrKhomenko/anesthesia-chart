@@ -1,5 +1,7 @@
 import { BrandLoginLogo } from './brand';
 import { recoverVolumeDrafts } from './volumeRecovery';
+import { isVolumeConflict, parseVolumeDraft, rawVolumeDraft } from '../db/volumeBase';
+import { RESOLVE_FIRST, useVolumeConflicts } from './VolumeConflict';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { adminForOutput, db, doseDeviation, getLocalSettings, persistenceStatus, workingWeight, type CaseRec, type DrugAdmin, type LocalSettings } from '../db/db';
@@ -24,12 +26,14 @@ export async function downloadAllCases(): Promise<void> {
     const m = unsavedMarks().find(m => m.serverConflict && m.entityType === 'Case' && m.caseId === c.id && (m.path || m.field) === 'weightKg')!;
     return { ...c, weightKg: null, weightConflict: { status: 'вес не выбран', local: m.value, server: m.serverValue ?? null } };
   });
+  if ((tables.drugAdmins as DrugAdmin[]).some(a => isVolumeConflict(a, parseVolumeDraft(rawVolumeDraft(a.id))))) throw new Error(RESOLVE_FIRST);
   tables.drugAdmins = (tables.drugAdmins as DrugAdmin[]).map(a => {
     const d = doseDeviation(a);
     const confirmationReasons: string[] = [];
     if (d?.needsConfirmation && !d.confirmed) confirmationReasons.push('dose_deviation');
     if (a.pendingWeight || unsavedMarks().some(m => m.serverConflict && m.entityType === 'Case' && m.caseId === a.caseId && (m.path || m.field) === 'weightKg')) confirmationReasons.push('no_weight');
     if (a.volumeBasis === 'unconfirmed') confirmationReasons.push('volume_unconfirmed');
+    if (rawVolumeDraft(a.id) !== null) confirmationReasons.push('unsaved_draft');
     return { ...adminForOutput(a), confirmationRequired: confirmationReasons.length > 0, confirmationReasons };
   });
   // Локальные настройки входа не экспортируются.
@@ -89,6 +93,7 @@ export function SyncSection() {
   const [online, setOnline] = useState(navigator.onLine);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const section = useRef<HTMLElement>(null);
+  const volumeConflictCount = useVolumeConflicts().length;
   const loaded = !!s;
   useEffect(() => {
     let alive = true;
@@ -180,7 +185,7 @@ export function SyncSection() {
     {msg && <div className="note" style={{ marginTop: 8, color: 'var(--txt)' }}>{msg}</div>}
     {persisted !== null && <div style={{ marginTop: 12 }}>Хранилище защищено от автоочистки: {persisted ? 'да' : 'нет'}</div>}
     <div style={{ marginTop: 10 }}>
-      <button type="button" className="btn sm sec" onClick={() => void downloadAllCases().catch(() => setMsg('Не удалось сохранить карты в файл. Карты на устройстве остались без изменений.'))}>Сохранить все карты в файл</button>
+      <button type="button" className="btn sm sec" disabled={volumeConflictCount > 0} onClick={() => void downloadAllCases().catch((e: unknown) => setMsg(e instanceof Error && e.message === RESOLVE_FIRST ? RESOLVE_FIRST : 'Не удалось сохранить карты в файл. Карты на устройстве остались без изменений.'))}>Сохранить все карты в файл</button>{volumeConflictCount > 0 && <span className="muted small" style={{ marginLeft: 8 }}>{RESOLVE_FIRST}</span>}
     </div>
     <div className="muted small" style={{ marginTop: 8 }}>Записи сливаются по времени правки: побеждает более поздняя, проигравшая версия остаётся в истории правок. Ничего не удаляется. Фото-снимки показателей не синхронизируются.</div>
   </section>;

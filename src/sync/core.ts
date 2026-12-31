@@ -185,6 +185,7 @@ export function describeSyncError(e: unknown, opts?: { online?: boolean; step?: 
 /** Сообщения, сохранённые предыдущими версиями приложения, тоже показываем без технических подробностей. */
 export function storedSyncError(text: string | null | undefined): string | null {
   if (!text) return null;
+  if (text.startsWith('Объём препарата не отправлен:')) return text;
   if (text === 'Адрес сервера должен начинаться с https://' || !/[A-Za-z]/.test(text)) return text;
   if (/^(Неверная почта|Вход устарел|Нет доступа|Сервер клиники не нашёл|Сервер временно|Ошибка сервера)/.test(text)) {
     const end = text.indexOf('.');

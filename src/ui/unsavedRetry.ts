@@ -1,4 +1,5 @@
 import { db, recalcAdmin, workingWeight, saveWithAudit, type CaseRec, type DrugAdmin } from '../db/db';
+import { isVolumeConflict, parseVolumeDraft, rawVolumeDraft, VolumeConflictError } from '../db/volumeBase';
 import { clearWriteFailures, dropMark, readPath, unsavedMarks, writePath, type UnsavedMark } from './unsaved';
 import { applyCommittedCase, serializeCaseWrites } from './useCase';
 
@@ -22,6 +23,7 @@ export async function retryUnsavedMark(mark: UnsavedMark): Promise<void> {
   }
   if (mark.entityType === 'DrugAdmin' && mark.payload) {
     const stored = mark.entityId ? await db.drugAdmins.get(mark.entityId) : undefined;
+    if (stored && isVolumeConflict(stored, parseVolumeDraft(rawVolumeDraft(stored.id)))) throw new VolumeConflictError();
     const path = mark.path || mark.field;
     let row = stored && path ? writePath(stored, path, mark.value) : mark.payload as DrugAdmin;
     // Доза, единицы, концентрация и вес связаны: мг и мл пересчитываем, как при обычной правке.

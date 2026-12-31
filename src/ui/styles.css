@@ -1042,3 +1042,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
  .app .main.main-maint .vitals-card .remind-line .remind-narrow{display:inline}
 }
 @media screen and (max-width:600px){.pdoc{max-width:100%;overflow-wrap:anywhere}.pdoc .kv{grid-template-columns:repeat(2,minmax(0,1fr))}.pdoc .pdoc-head{flex-wrap:wrap;gap:4px!important}.pdoc table{display:block;width:100%;max-width:100%;overflow-x:auto}}
+
+.prow-wrap.has-volume-conflict{flex-wrap:wrap;border-left:4px solid var(--amber);border-radius:14px;background:var(--field);padding:4px}
+.prow-wrap.has-volume-conflict .prow{flex:1 1 calc(100% - 64px)}
+.volume-conflict{order:3;flex:0 0 100%;min-width:0;padding:8px 10px 10px;display:grid;gap:6px;overflow-wrap:anywhere;color:var(--txt)}
+.volume-conflict-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.volume-conflict-actions .btn{min-height:44px;min-width:44px;height:auto;color:var(--txt);background:var(--card);border:1px solid var(--line2)}
+@media (max-width:600px){.volume-conflict-actions{display:grid;grid-template-columns:minmax(0,1fr)}.volume-conflict-actions .btn{width:100%}}
+@media print{.volume-print-blocked>*:not(.volume-print-warning){display:none!important}.volume-print-blocked::before{content:"Сначала решите расхождение";color:#555}}
+.pill.volume-conflict-pill i{background:#e0b100}

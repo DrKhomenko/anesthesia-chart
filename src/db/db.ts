@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { advanceBase, isVolumeConflict, noteOwnVolumeWrite, parseVolumeDraft, rawVolumeDraft, sameBase, baseOf, VolumeConflictError, type VolumeBase } from './volumeBase';
 import { failedGroups, holdPendingWrite, noteWriteFailed, noteWriteSaved, onWeightConflictResolved, trackWrite, unsavedMarks } from '../ui/unsaved';
 import type { Species, DoseUnit, ConcUnit, VitalParam, ExamLabParam } from '../core/logic';
 import { defaultThresholds, EXAM_LAB_PARAMS, canAddCatalogItem, normalizeCatalogName, calcDose, fmt, parseNum, attachMapToPatch, fillMapOnVitals } from '../core/logic';
@@ -361,7 +362,7 @@ const str = (v: unknown) => (v == null ? null : typeof v === 'object' ? JSON.str
 const SKIP = new Set(['updatedAt', 'version', 'syncState', 'deviceId']);
 
 /** Единая точка записи: сохраняет, поднимает version, ставит «ждёт отправки», пишет историю правок по каждому полю. */
-export async function saveWithAudit<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
+export async function saveWithAudit<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB; check?: (prev: T | undefined) => void } = {}) {
   if ((opts.database ?? db) !== db) return saveWithAuditNow(table, entityType, next, opts);
   return trackWrite(entityType + ':' + next.id, async () => {
     const existed = await table.get(next.id);
@@ -374,13 +375,13 @@ export async function saveWithAudit<T extends Syncable>(table: Table<T, string>,
       noteWriteSaved(entityType, saved as never, opts.caseId, existed as never);
       return saved;
     } catch (e) {
-      noteWriteFailed(entityType, next as never, opts.caseId, !existed, existed as never);
+      if (!(e instanceof VolumeConflictError)) noteWriteFailed(entityType, next as never, opts.caseId, !existed, existed as never);
       throw e;
     }
   });
 }
 
-async function saveWithAuditNow<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB } = {}) {
+async function saveWithAuditNow<T extends Syncable>(table: Table<T, string>, entityType: string, next: T, opts: { caseId?: string | null; by?: string; reason?: string | null; database?: ChartDB; check?: (prev: T | undefined) => void } = {}) {
   const d = opts.database ?? db;
   if (entityType === 'RegionalBlock' && !next.deletedAt) {
     const b = next as unknown as RegionalBlock;
@@ -389,6 +390,7 @@ async function saveWithAuditNow<T extends Syncable>(table: Table<T, string>, ent
   }
   return d.transaction('rw', table, d.audit, async () => {
     const prev = await table.get(next.id);
+    opts.check?.(prev);
     const rec = { ...next, updatedAt: now(), version: (prev?.version ?? 0) + 1, syncState: 'pending' as SyncState, deviceId: deviceId() };
     const entries: AuditEntry[] = [];
     const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(next)]);
@@ -615,7 +617,7 @@ function resolveAdminWeight(row: DrugAdmin, weightKg: string): DrugAdmin {
 const drugChains = new Map<string, { tail: Promise<unknown>; failed: Partial<DrugAdmin>; last?: DrugAdmin }>();
 
 /** Последовательные правки одного введения не должны затирать друг друга устаревшими данными. */
-export function patchDrugAdmin(row: DrugAdmin, p: Partial<DrugAdmin>, weightKg: string, caseId: string, reason?: string | null): Promise<DrugAdmin> {
+export function patchDrugAdmin(row: DrugAdmin, p: Partial<DrugAdmin>, weightKg: string, caseId: string, reason?: string | null, guard?: { base?: VolumeBase; resolve?: boolean }): Promise<DrugAdmin> {
   let chain = drugChains.get(row.id);
   if (!chain) { chain = { tail: Promise.resolve(), failed: {} }; drugChains.set(row.id, chain); }
   const q = chain;
@@ -625,15 +627,27 @@ export function patchDrugAdmin(row: DrugAdmin, p: Partial<DrugAdmin>, weightKg: 
     let base = row;
     if (stored && (q.last && (stored.version > row.version || stored.updatedAt !== row.updatedAt))) base = stored;
     const hasFailure = failedGroups().includes('DrugAdmin:' + row.id) || unsavedMarks().some(m => !m.legacy && m.entityType === 'DrugAdmin' && m.entityId === row.id);
-    if (!hasFailure) q.failed = {};
+    if (!hasFailure || guard?.resolve) q.failed = {};
+    const check = (current: DrugAdmin | undefined) => {
+      if (guard?.base) {
+        if (!current || current.deletedAt || !sameBase(baseOf(current), advanceBase(row.id, guard.base))) throw new VolumeConflictError();
+      } else if (!guard?.resolve && reason === 'ручная правка объёма') {
+        const d = parseVolumeDraft(rawVolumeDraft(row.id));
+        if (d && isVolumeConflict(current, d)) throw new VolumeConflictError();
+      }
+    };
     const changes = { ...q.failed, ...p };
     if (Object.keys(q.failed).length && stored) base = stored;
     try {
-      const saved = await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin({ ...base, ...changes }, weightKg), { caseId, reason: reason ?? null });
+      check(stored);
+      if ((guard || reason === 'ручная правка объёма') && stored) base = stored;
+      const saved = await saveWithAudit(db.drugAdmins, 'DrugAdmin', recalcAdmin({ ...base, ...changes }, weightKg), { caseId, reason: reason ?? null, check: prev => check(prev) });
+      if (!guard?.resolve && (guard?.base || reason === 'ручная правка объёма')) noteOwnVolumeWrite(stored, saved);
       q.failed = {};
       q.last = saved;
       return saved;
     } catch (e) {
+      if (e instanceof VolumeConflictError) throw e;
       q.failed = changes;
       if (!stored && !unsavedMarks().some(m => m.entityType === 'DrugAdmin' && m.entityId === row.id)) {
         noteWriteFailed('DrugAdmin', { ...base, ...changes } as never, caseId, true);

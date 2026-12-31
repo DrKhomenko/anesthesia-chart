@@ -1,7 +1,7 @@
 import { getLocalSettings, updateLocalSettings, type LocalSettings } from '../db/db';
 import type { Session } from './client';
 import { transport } from './transport';
-import { queueAllForSend, syncOnce, type SyncResult } from './engine';
+import { queueAllForSend, syncOnce, UNSAVED_VOLUME_SYNC, type SyncResult } from './engine';
 import { fetchIcuPlans, flushIcuLinks, pendingIcu, realOps } from './icuBridge';
 import type { IcuPlan } from '../core/icuLink';
 import { DEFAULT_ICU_URL, SyncStepError, UserInputError, explainSyncError, needsRelogin, normalizeUrl, ruRecords, serverKeyOf, validServerUrl } from './core';
@@ -103,6 +103,8 @@ export interface RunSyncOpts { manual?: boolean }
 
 function partialNote(r: SyncResult): string | null {
   if (!r.failed.length) return null;
+  const volume = r.failed.find(f => f.error === UNSAVED_VOLUME_SYNC);
+  if (volume) return volume.error;
   console.error('Синхронизация:', r.failed);
   return `Не удалось обработать ${ruRecords(r.failed.length)} (${r.failed[0].step === 'apply' ? 'применение' : 'отправка'}). Попробуйте синхронизировать ещё раз.`;
 }

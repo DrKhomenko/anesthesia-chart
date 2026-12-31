@@ -8,7 +8,7 @@ import { clearDraftWriteError, noteDraftWriteError, setDraftUnsaved } from './un
 export const DRAFT_PREFIX = 'anes.draft.';
 const MAX_AGE_MS = 3 * 24 * 3600 * 1000;
 
-export interface DomDraft { t: number; fields: Record<string, string>; checks: Record<string, boolean>; chips: string[] }
+export interface DomDraft { t: number; fields: Record<string, string>; checks: Record<string, boolean>; chips: string[]; base?: import('../db/volumeBase').VolumeBase }
 
 const FIELD_SEL = 'input, textarea, select';
 const SKIP_TYPES = new Set(['file', 'button', 'submit', 'reset', 'image', 'hidden']);

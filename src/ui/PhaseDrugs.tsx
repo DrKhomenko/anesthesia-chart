@@ -8,6 +8,7 @@ import type { SaveState } from './App';
 import { requestTimerStart } from './timerStart';
 import { formatInterval, parseIntervalMin } from '../core/timers';
 import { Overlay } from './overlay';
+import { VolumeConflictError } from '../db/volumeBase';
 import { useDrugChoices } from './icuDrugChoices';
 import { icuConcLabel, isIcuDrug } from '../core/icuDrugs';
 import { normalizeDrugName } from '../core/formulary';
@@ -37,13 +38,13 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
     onSaved('saved');
     return saved;
   };
-  const patch = async (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null) => {
+  const patch = async (row: DrugAdmin, p: Partial<DrugAdmin>, reason?: string | null, base?: import('../db/volumeBase').VolumeBase) => {
     onSaved('saving');
     try {
-      const saved = await patchDrugAdmin(row, p, workingWeight(c) ?? '', c.id, reason);
+      const saved = await patchDrugAdmin(row, p, workingWeight(c) ?? '', c.id, reason, base ? { base } : undefined);
       onSaved('saved');
       return saved;
-    } catch { onSaved('failed'); /* Ошибка показана через реестр несохранённых изменений. */ }
+    } catch (e) { onSaved('failed'); if (e instanceof VolumeConflictError) throw e; /* Ошибка показана через реестр несохранённых изменений. */ }
   };
   const addDrug = async (d: Drug) => {
     const row = newDrugAdmin(c, d, { phase });
@@ -94,7 +95,7 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
       <DoseBlock a={selected} weightKg={workingWeight(c)} onPatch={p => void patch(selected, p)}
         min={formulary?.minDose} max={formulary?.maxDose} recent={recentFor(selected.drugId)} />
     </section>}
-    {selected && <CalcCard key={selected.id} a={selected} weightKg={workingWeight(c)} onPatch={(p, reason) => patch(selected, p, reason)} />}
+    {selected && <CalcCard key={selected.id} a={selected} weightKg={workingWeight(c)} onPatch={(p, reason, base) => patch(selected, p, reason, base)} />}
     {pick && <Overlay className="ov" onClick={() => { setPick(false); setAdding(null); }}>
       <div className="sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Препарат">
         <div className="grab" /><div className="sh">Выбрать препарат</div>

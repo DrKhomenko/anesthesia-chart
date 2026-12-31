@@ -1,6 +1,7 @@
 import type { Table } from 'dexie';
 import { notePulledCase } from '../ui/unsaved';
 import { recoverVolumeDrafts } from '../ui/volumeRecovery';
+import { rawVolumeDraft, volumeDraftIds } from '../db/volumeBase';
 import { db as defaultDb, uuid, workingWeight, type ChartDB, type AuditEntry } from '../db/db';
 import { SYNC_TABLES, decideMerge, seenKeyOf, fromRemote, naturalKey, newer, toRemote, parseCursor, SyncHttpError, errorBrief, type Cursor, type LocalRow, type PushResult, type RemoteRow, type RemoteTable, type SyncStep, type SyncTable } from './core';
 import type { SyncClient } from './client';
@@ -8,6 +9,7 @@ import type { SyncClient } from './client';
 export interface FailedItem { key: string; step: SyncStep; error: string }
 export interface SyncResult { pushed: number; pulled: number; received: number; conflicts: number; failed: FailedItem[]; cursor: Cursor }
 const BATCH = 200;
+export const UNSAVED_VOLUME_SYNC = 'Объём препарата не отправлен: есть несохранённый черновик или расхождение. Сохраните объём или выберите значение в строке препарата.';
 const hasKey = (o: unknown, k: string) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
 const tableOf = (d: ChartDB, t: SyncTable) => (d as unknown as Record<string, Table<LocalRow, string>>)[t];
 
@@ -29,10 +31,14 @@ export async function queueAllForSend(d: ChartDB = defaultDb): Promise<number> {
 }
 
 /** Отправка пачки. Если сервер отклонил пачку из-за одной плохой записи (HTTP 400/413), делим пополам: хорошие уходят, плохая остаётся в очереди и попадает в failed. */
-async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], failed: FailedItem[]): Promise<{ sent: LocalRow[]; rejected: Set<string>; results?: PushResult[] }> {
+async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], failed: FailedItem[], defaultDatabase = true): Promise<{ sent: LocalRow[]; rejected: Set<string>; results?: PushResult[] }> {
   const remote: RemoteRow[] = []; const ok: LocalRow[] = [];
   for (const r of chunk) {
     // До выбора веса введения этой карты остаются в очереди и уйдут следующей синхронизацией.
+    if (t === 'drugAdmins' && defaultDatabase && rawVolumeDraft(String(r.id)) !== null) {
+      failed.push({ key: `${t}:${r.id}`, step: 'push', error: UNSAVED_VOLUME_SYNC });
+      continue;
+    }
     if (t === 'drugAdmins' && workingWeight({ id: String(r.caseId), weightKg: '' }) === null) continue;
     try { remote.push(toRemote(t, r)); ok.push(r); } catch (e) { failed.push({ key: `${t}:${r.id}`, step: 'push', error: errorBrief(e) }); }
   }
@@ -48,7 +54,7 @@ async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], fa
     if (!h || (h.status !== 400 && h.status !== 413 && h.status !== 422)) throw e;
     if (ok.length === 1) { failed.push({ key: `${t}:${ok[0].id}`, step: 'push', error: `HTTP ${h.status}: ${h.message}`.slice(0, 200) }); return { sent: [], rejected: new Set() }; }
     const mid = Math.ceil(ok.length / 2);
-    const a = await pushChunk(client, t, ok.slice(0, mid), failed), b = await pushChunk(client, t, ok.slice(mid), failed);
+    const a = await pushChunk(client, t, ok.slice(0, mid), failed, defaultDatabase), b = await pushChunk(client, t, ok.slice(mid), failed, defaultDatabase);
     return { sent: [...a.sent, ...b.sent], rejected: new Set([...a.rejected, ...b.rejected]), results: a.results && b.results ? [...a.results, ...b.results] : undefined };
   }
 }
@@ -62,7 +68,7 @@ export async function syncOnce(client: SyncClient, cursorStr: string | null | un
   for (const t of SYNC_TABLES) {
     const pending = await tableOf(d, t).filter(r => r.syncState === 'pending').toArray();
     for (let i = 0; i < pending.length; i += BATCH) {
-      const { sent, rejected, results } = await pushChunk(client, t, pending.slice(i, i + BATCH), failed);
+      const { sent, rejected, results } = await pushChunk(client, t, pending.slice(i, i + BATCH), failed, d === defaultDb);
       await d.transaction('rw', tableOf(d, t), async () => {
         for (const [n, r] of sent.entries()) {
           const cur = await tableOf(d, t).get(r.id);
@@ -111,6 +117,12 @@ export async function syncOnce(client: SyncClient, cursorStr: string | null | un
         cursor[rt] = row.server_updated_at ?? cursor[rt];
       }
       if (rows.length < 500) break;
+    }
+  }
+  if (d === defaultDb) {
+    for (const id of volumeDraftIds()) {
+      const key = 'drugAdmins:' + id;
+      if (!failed.some(f => f.key === key && f.error === UNSAVED_VOLUME_SYNC)) failed.push({ key, step: 'push', error: UNSAVED_VOLUME_SYNC });
     }
   }
   return { pushed, pulled, received, conflicts, failed, cursor };

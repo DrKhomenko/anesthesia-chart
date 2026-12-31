@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { db, newCase, newNamedDrugAdmin, recalcAdmin } from '../db/db';
+import { baseOf } from '../db/volumeBase';
 import { App } from './App';
 import { downloadAllCases } from './SyncSection';
 import { resetUnsavedForTests, unsavedNotes, unsavedState } from './unsaved';
@@ -32,7 +33,7 @@ it.each([
   const a = recalcAdmin({ ...newNamedDrugAdmin(c, 'Вымышленный препарат'), id: 'fake-admin', doseValue: '2', concentration: 10, concentrationUnit: 'mg/ml' as const }, '28');
   await db.drugAdmins.put({ ...a, id: 'fake-admin', manualOverride: true, volumeMl: 11.26, syncState: 'synced' });
   const key = 'anes.draft.manual-volume:fake-admin';
-  localStorage.setItem(key, JSON.stringify({ t: Date.now(), fields: { volume, reason: '', volDirty: '1', reasonDirty: '' }, checks: {}, chips: [] }));
+  localStorage.setItem(key, JSON.stringify({ t: Date.now(), fields: { volume, reason: '', volDirty: '1', reasonDirty: '' }, checks: {}, chips: [], base: baseOf((await db.drugAdmins.get('fake-admin'))!) }));
   expect(unsavedState()).toBe('failed');
 
   location.hash = '#/';
@@ -59,6 +60,8 @@ it.each([
   } else {
     expect(stored.volumeMl).toBe(11.26);
     expect(localStorage.getItem(key)).not.toBeNull();
+    expect(exported.confirmationRequired).toBe(true);
+    expect(exported.confirmationReasons).toContain('unsaved_draft');
     expect(unsavedState()).toBe('failed');
     expect(unsavedNotes().join(' ')).toContain('не сохранён в карту');
   }
