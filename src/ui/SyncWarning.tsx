@@ -34,7 +34,7 @@ export function useSyncWarning() {
   const off = !syncConfigured(data.settings);
   const { count, oldest } = data.pending;
   if (!off && count === 0) return null;
-  return { off, count, stale: count > 0 && oldest !== null && Math.max(now, Date.now()) - oldest > 3_600_000 };
+  return { off, count, oldest, now, stale: count > 0 && oldest !== null && Math.max(now, Date.now()) - oldest > 3_600_000 };
 }
 
 export type SyncWarningData = ReturnType<typeof useSyncWarning>;

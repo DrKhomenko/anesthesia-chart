@@ -102,11 +102,11 @@ export function ReminderBar({ c, ticks, onAddEntry }: {
     {flash && <div className="remind-flash" aria-hidden="true" />}
     <div className={'remind-line' + (due ? ' due' : '') + (!enabled ? ' off' : '')}>
       {due
-        ? <button type="button" className="remind-line-main" onClick={add}>{text}</button>
+        ? <button type="button" className="remind-line-main" onClick={add}><span className="remind-wide">{text}</span><span className="remind-narrow">{'⏱ ' + sinceMin + ' мин без записи'}</span></button>
         : <span className="remind-line-main">{text}</span>}
       {active && due && !soundOn && <button type="button" className="remind-line-act" onClick={() => { unlockReminderAudio(); playReminderChime(0); }} aria-label="Включить звук напоминания" title="Включить звук">🔔̸</button>}
       {due && <button type="button" className="remind-line-act" onClick={later}>Позже</button>}
-      <button type="button" className="remind-line-act" onClick={toggle} aria-pressed={enabled} aria-label={enabled ? 'Выключить напоминания' : 'Включить напоминания'}>{enabled ? 'Выключить напоминание' : 'включить'}</button>
+      <button type="button" className="remind-line-act" onClick={toggle} aria-pressed={enabled} aria-label={enabled ? 'Выключить напоминания' : 'Включить напоминания'}>{enabled ? <><span className="remind-wide">Выключить напоминание</span><span className="remind-narrow">Выключить</span></> : 'включить'}</button>
     </div>
   </>;
 }

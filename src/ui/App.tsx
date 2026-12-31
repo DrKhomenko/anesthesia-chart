@@ -155,13 +155,14 @@ export function App() {
   const unsentCount = syncWarning?.count ?? 0;
   const saveLabel = save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете';
   const weightConflict = allMarks.some(isWeightConflict);
-  const chipLabel = weightConflict ? 'Конфликт веса' : save === 'saving' ? 'Сохраняю…'
-    : save === 'failed' ? (unsavedNote && marks.length === 0 && legacy.length === 0 && !unsavedNote.includes('не записался') ? 'Черновик' : 'Не сохранено')
-    : unsentCount > 0 ? 'Не отправлено: ' + unsentCount
+  const chipLabel = unsentCount > 0 ? 'Не отправлено ' + unsentCount
+    : weightConflict ? 'Конфликт веса'
+    : save === 'saving' ? 'Сохраняю…'
+    : save === 'failed' ? 'Не сохранено'
     : syncWarning?.off ? 'Синхр. выключена'
     : !online ? 'Нет сети' : 'Сохранено';
-  const chipSecond = weightConflict ? 'Не отправлено' + (unsentCount > 0 ? ': ' + unsentCount : '') : unsentCount > 0 && save !== 'saved' ? 'Не отправлено: ' + unsentCount
-    : save !== 'saved' && syncWarning?.off ? 'Синхр. выключена' : '';
+  const unsentAge = syncWarning && unsentCount > 0 && syncWarning.oldest !== null ? Math.max(syncWarning.now, Date.now()) - syncWarning.oldest : 0;
+  const dotColor = unsentAge > 300_000 ? ' late' : unsentAge > 60_000 ? ' aging' : '';
   const chipDescription = [weightConflict ? 'Карта не отправлена: конфликт веса. Выберите вес во вкладке «Шапка».' : '', saveLabel, unsavedNote, ...allMarks.map(m => m.text),
     syncWarning ? (syncWarning.off ? 'Синхронизация выключена · не отправлено: ' + unsentCount : 'Не отправлено карт: ' + unsentCount) : '',
     !online ? 'Нет сети' : ''].filter(Boolean).join('. ');
@@ -178,9 +179,9 @@ export function App() {
       compact={phone}
       actions={phone ? phoneActions : undefined}
       extra={phone ? <div className="phone-status">
-        <button type="button" className={'phone-status-chip' + (save === 'failed' || weightConflict ? ' failed' : '')} aria-expanded={statusOpen} aria-controls="phone-status-details"
+        <button type="button" className="phone-status-chip" aria-expanded={statusOpen} aria-controls="phone-status-details"
           aria-label={'Статус: ' + chipDescription} title={chipDescription} onClick={() => setStatusOpen(o => !o)}>
-          <span>{chipLabel}</span>{chipSecond && <span>{chipSecond}</span>}
+          <i className={'phone-status-dot' + dotColor} aria-hidden="true" /><span>{chipLabel}</span>
         </button>
         <div className="clock"><b>{hhmm(now)}</b></div>
       </div> : undefined}
@@ -291,7 +292,7 @@ function CaseList() {
       <span className="small" style={{ color: 'var(--sub)' }}>{c.operation || 'Операция не указана'} · этап: {STAGES.find(s => s.key === c.stage)?.ru ?? 'закрыта'}</span>
     </button>)}</div>
   </div>
-  <div className="bar"><span className="muted">{cases ? `Карт: ${cases.length}` : ''}</span><div style={{ flex: 1 }} />
+  <div className="bar bar-list"><span className="muted">{cases ? `Карт: ${cases.length}` : ''}</span><div style={{ flex: 1 }} />
     <button className="btn sec" onClick={() => go('/settings')}>Настройки</button>
     <button className="btn pri" onClick={create}>+ Новая карта</button></div></>;
 }
