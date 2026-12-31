@@ -94,7 +94,7 @@ export function PhaseDrugs({ c, phase, title, onSaved, emptyText }: { c: CaseRec
       <DoseBlock a={selected} weightKg={workingWeight(c)} onPatch={p => void patch(selected, p)}
         min={formulary?.minDose} max={formulary?.maxDose} recent={recentFor(selected.drugId)} />
     </section>}
-    {selected && <CalcCard a={selected} weightKg={workingWeight(c)} onPatch={(p, reason) => void patch(selected, p, reason)} />}
+    {selected && <CalcCard key={selected.id} a={selected} weightKg={workingWeight(c)} onPatch={(p, reason) => patch(selected, p, reason)} />}
     {pick && <Overlay className="ov" onClick={() => { setPick(false); setAdding(null); }}>
       <div className="sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Препарат">
         <div className="grab" /><div className="sh">Выбрать препарат</div>

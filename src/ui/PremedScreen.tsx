@@ -7,6 +7,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, patchDrugAdmin, saveWithAudit, softDelete, newDrugAdmin, newNamedDrugAdmin, addDrugToFormulary, recalcAdmin, workingWeight, adminDose, derivedAdmin, repeatedVolumeText, doseDeviation, repeatCalculationText, CONFIRM_VOLUME_TEXT, type CaseRec, type Drug, type DrugAdmin, type RouteRu } from '../db/db';
 import { applyBpChange, calcDose, fmt, parseNum, type DoseUnit, type ConcUnit, type DoseResult } from '../core/logic';
 import { useCaseDraft } from './useCase';
+import { useVolumeAutosave, type AdminPatch } from './useVolumeAutosave';
 import { go, type SaveState } from './App';
 import { requestTimerStart } from './timerStart';
 import { formatInterval, parseIntervalMin } from '../core/timers';
@@ -156,7 +157,7 @@ export function PremedScreen({ id, onSaved }: { id: string; onSaved: (s: SaveSta
     </div>
 
     <div className="g">
-      {selected ? <CalcCard a={selected} weightKg={workingWeight(c)} onPatch={(p, reason) => void patch(selected, p, reason)} />
+      {selected ? <CalcCard key={selected.id} a={selected} weightKg={workingWeight(c)} onPatch={(p, reason) => patch(selected, p, reason)} />
         : <section className="card"><div className="h">Расчёт дозы</div><div className="muted">Выберите препарат — здесь появится расчёт мг и мл по весу из шапки.</div></section>}
       <section className="card">
         <div className="h">С момента премедикации</div>
@@ -251,7 +252,7 @@ function ConfirmVolume({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: strin
   </div>;
 }
 
-export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: string | null; onPatch: (p: Partial<DrugAdmin>, reason?: string | null) => void }) {
+export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: string | null; onPatch: AdminPatch }) {
   useUnsavedMarks();
   const noWeight = weightKg === null || workingWeight({ id: a.caseId, weightKg }) === null;
   const r: DoseResult = noWeight ? { ok: false, error: '' } : calcDose({ weightKg: weightKg ?? '', dose: a.doseValue, doseUnit: a.doseUnit, concentration: a.concentration, concUnit: a.concentrationUnit });
@@ -259,7 +260,10 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
   const [reason, setReason] = useState(a.overrideReason ?? '');
   const d = derivedAdmin(a);
   const actual = a.volumeBasis === 'actual' || (a.manualOverride && !a.pendingWeight && a.volumeBasis !== 'unconfirmed' && a.volumeMl != null);
-  useEffect(() => { setVol(a.volumeMl != null ? fmt(a.volumeMl) : ''); setReason(a.overrideReason ?? ''); }, [a.id, a.volumeMl, a.overrideReason, a.updatedAt]);
+  const auto = useVolumeAutosave(a, onPatch, vol, reason, setVol, setReason);
+  const autoBusy = useRef(auto.busy);
+  autoBusy.current = auto.busy;
+  useEffect(() => { if (autoBusy.current()) return; setVol(a.volumeMl != null ? fmt(a.volumeMl) : ''); setReason(a.overrideReason ?? ''); }, [a.id, a.volumeMl, a.overrideReason, a.updatedAt]);
   if (a.volumeBasis === 'unconfirmed') return <section className="card" style={{ border: '1px solid var(--brand)' }}>
     <div className="h">Расчёт дозы · {a.drugNameSnapshot}</div>
     <ConfirmVolume key={a.id + ':' + a.doseValue + ':' + a.doseUnit + ':' + a.concentration + ':' + a.concentrationUnit + ':' + a.weightKgUsed}
@@ -284,17 +288,16 @@ export function CalcCard({ a, weightKg, onPatch }: { a: DrugAdmin; weightKg: str
       <span className="vol">{a.pendingWeight && !a.manualOverride ? <ChooseWeight caseId={a.caseId} /> : a.volumeMl != null ? fmt(a.volumeMl) : '—'}</span><span className="vunit">мл</span>
     </div>
     <div className="muted small" style={{ marginTop: 4 }}>{a.volumeBasis === 'actual' ? 'Мг считаются по введённому объёму и концентрации.' : 'Вес из шапки карты. Концентрацию можно поправить рядом с дозой — объём пересчитается.'}</div>
-    <button type="button" className="toggle" style={{ marginTop: 12 }} onClick={() => void onPatch({ manualOverride: !a.manualOverride, overrideReason: !a.manualOverride ? reason : a.overrideReason }, a.manualOverride ? 'снята ручная правка объёма' : 'ручная правка объёма')}>
+    <button type="button" className="toggle" style={{ marginTop: 12 }} onClick={() => { void auto.flush(); void onPatch({ manualOverride: !a.manualOverride, overrideReason: !a.manualOverride ? reason : a.overrideReason }, a.manualOverride ? 'снята ручная правка объёма' : 'ручная правка объёма')}}>
       <span>Ручная правка объёма</span>
       <span className={`knob ${a.manualOverride ? 'on' : ''}`}><i /></span>
     </button>
     {a.manualOverride && <div className="g g2" style={{ marginTop: 10 }}>
       <label className="field"><span className="fl">Объём, мл</span>
-        <input inputMode="decimal" value={vol} onChange={e => setVol(e.target.value)}
-          onBlur={() => { if (a.volumeMl != null && vol === fmt(a.volumeMl)) return; const n = parseNum(vol); if (Number.isFinite(n) && n >= 0) void onPatch({ volumeMl: n, manualOverride: true, overrideReason: reason || a.overrideReason }, 'ручная правка объёма'); }} /></label>
+        <input inputMode="decimal" value={vol} onFocus={() => { auto.focused.current = true; }} onChange={e => auto.change('volume', e.target.value)} onBlur={auto.blur} /></label>
       <label className="field"><span className="fl">Причина правки</span>
-        <input value={reason} placeholder="по желанию" onChange={e => setReason(e.target.value)}
-          onBlur={() => { if (reason !== (a.overrideReason ?? '')) void onPatch({ overrideReason: reason, manualOverride: true }, 'ручная правка объёма'); }} /></label>
+        <input value={reason} placeholder="по желанию" onFocus={() => { auto.focused.current = true; }} onChange={e => auto.change('reason', e.target.value)} onBlur={auto.blur} /></label>
+      {auto.error && <div role="alert" style={{ color: 'var(--red-text)', gridColumn: '1 / -1' }}>{auto.error}</div>}
     </div>}
   </section>;
 }

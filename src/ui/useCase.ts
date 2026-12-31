@@ -13,7 +13,13 @@ let flusher: (() => Promise<void>) | null = null;
 export function setCaseFlusher(fn: (() => Promise<void>) | null): void {
   flusher = fn;
 }
+const fieldFlushers = new Set<() => Promise<void>>();
+export function registerCaseFlusher(fn: () => Promise<void>): () => void {
+  fieldFlushers.add(fn);
+  return () => { fieldFlushers.delete(fn); };
+}
 export async function flushOpenCase(): Promise<void> {
+  await Promise.all([...fieldFlushers].map(fn => fn()));
   if (flusher) await flusher();
 }
 
