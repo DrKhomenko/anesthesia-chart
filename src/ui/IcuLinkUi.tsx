@@ -84,7 +84,7 @@ export function IcuInbox() {
 }
 
 /** Маленькая приписка связи с ОРИТ в шапке пациента: «ОРИТ ✓». Нажатие открывает ОРИТ. Подробности — в подсказке. Без связи ничего не показывает. */
-export function IcuLinkBadge({ c }: { c: CaseRec }) {
+export function IcuLinkBadge({ c, part }: { c: CaseRec; part?: 'line' | 'manual' }) {
   const [, force] = useState(0);
   useEffect(() => onSyncChange(() => force(x => x + 1)), []);
   const cfg = useLiveQuery(async () => syncConfigured(await getLocalSettings()), []);
@@ -95,6 +95,8 @@ export function IcuLinkBadge({ c }: { c: CaseRec }) {
     : cfg ? (err ? `не отправлено в ОРИТ: ${err}` : 'ждёт отправки в ОРИТ (уйдёт при ближайшей синхронизации)') : 'не отправлено: синхронизация выключена — нажмите «Передать в ОРИТ вручную»';
   const mark = !hasTimes(c) ? '' : !pending ? '✓' : '';
   const title = 'Связана с листом ОРИТ' + (c.icuLink.code ? ' · код ' + c.icuLink.code : '') + ' · лист за ' + c.icuLink.dayDate.split('-').reverse().join('.') + ' · ' + status;
+  if (part === 'manual') return hasTimes(c) && pending && !cfg ? <a className="icu-mini-send" href={returnUrl(icuBaseOf(document.baseURI), c, c.icuLink)}>Передать в ОРИТ вручную</a> : null;
+  if (part === 'line') return <a className={'icu-mini' + (mark ? '' : ' wait')} href={icuBaseOf(document.baseURI)} title={title} aria-label={title}>ОРИТ {mark ? <b>✓</b> : pending && hasTimes(c) ? '· ждёт' : null}</a>;
   return <span className="icu-mini-row">
     <a className={'icu-mini' + (mark ? '' : ' wait')} href={icuBaseOf(document.baseURI)} title={title} aria-label={title}>ОРИТ {mark ? <b>✓</b> : pending && hasTimes(c) ? '· ждёт' : null}</a>
     {hasTimes(c) && pending && !cfg && <a className="icu-mini-send" href={returnUrl(icuBaseOf(document.baseURI), c, c.icuLink)}>Передать в ОРИТ вручную</a>}
