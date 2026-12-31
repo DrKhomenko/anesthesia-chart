@@ -1,7 +1,7 @@
 import { BrandLoginLogo } from './brand';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { adminForOutput, db, getLocalSettings, persistenceStatus, workingWeight, type CaseRec, type DrugAdmin, type LocalSettings } from '../db/db';
+import { adminForOutput, db, doseDeviation, getLocalSettings, persistenceStatus, workingWeight, type CaseRec, type DrugAdmin, type LocalSettings } from '../db/db';
 import { unsavedMarks } from './unsaved';
 import { countPending } from '../sync/engine';
 import { isSyncRunning, migrateSyncSettings, onSyncChange, runSync, syncSignIn, syncSignOut } from '../sync/run';
@@ -10,7 +10,7 @@ import { transport } from '../sync/transport';
 import { takeCaseReturn } from './MissingCase';
 import { go } from './App';
 
-async function downloadAllCases(): Promise<void> {
+export async function downloadAllCases(): Promise<void> {
   const names = ['cases', 'drugAdmins', 'vitals', 'infusions', 'events', 'alarms', 'regionalBlocks', 'caseTimers'] as const;
   const tables = await db.transaction('r', names.map(t => db.table(t)), async () => {
     const out: Record<string, unknown[]> = {};
@@ -22,9 +22,15 @@ async function downloadAllCases(): Promise<void> {
     const m = unsavedMarks().find(m => m.serverConflict && m.entityType === 'Case' && m.caseId === c.id && (m.path || m.field) === 'weightKg')!;
     return { ...c, weightKg: null, weightConflict: { status: 'вес не выбран', local: m.value, server: m.serverValue ?? null } };
   });
-  tables.drugAdmins = (tables.drugAdmins as DrugAdmin[]).map(adminForOutput);
+  tables.drugAdmins = (tables.drugAdmins as DrugAdmin[]).map(a => {
+    const d = doseDeviation(a);
+    const confirmationRequired = !!(a.pendingWeight || a.volumeBasis === 'unconfirmed'
+      || (d?.needsConfirmation && !d.confirmed)
+      || unsavedMarks().some(m => m.serverConflict && m.entityType === 'Case' && m.caseId === a.caseId && (m.path || m.field) === 'weightKg'));
+    return { ...adminForOutput(a), confirmationRequired };
+  });
   // Локальные настройки входа не экспортируются.
-  const json = JSON.stringify({ exportedAt: new Date().toISOString(), tables }, (key, value) => {
+  const json = JSON.stringify({ formatVersion: 1, exportedAt: new Date().toISOString(), tables }, (key, value) => {
     if (key === 'localSettings' || /token|password|passwd|secret|api[_-]?key|anon[_-]?key|authorization|credentials/i.test(key)) return undefined;
     if (/^sync/.test(key) && key !== 'syncState') return undefined;
     return typeof value === 'bigint' ? String(value) : value;
