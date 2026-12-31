@@ -151,7 +151,7 @@ export function App() {
 
     {typeof location !== 'undefined' && isGithubPagesHost(location.hostname) && <div className="work-addr">Рабочий адрес: <a href={ANESTHESIA_CHART_URL + location.hash}>icu.152-234-212-35.sslip.io</a></div>}
     {route.v === 'case' && cur && <TimerBar c={cur} onSaved={setSave} />}
-    {route.v === 'case' && cur && <AsaReminder key={cur.id} c={cur} />}
+    {route.v === 'case' && cur && <AsaReminder key={'asa:' + cur.id} c={cur} />}
     {route.v === 'case' && cur && dictating && <DictationSheet c={cur} onClose={() => setDictating(false)} onSaved={setSave} />}
     {route.v === 'list' && <CaseList />}
     {route.v === 'icu' && <IcuImportScreen />}
