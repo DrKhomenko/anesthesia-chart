@@ -118,6 +118,13 @@ export function unsavedState(): SaveState {
     else failed = true;
   }
   if (saving) return 'saving';
+  if (!failed) {
+    try {
+      if (typeof localStorage !== 'undefined') for (let i = 0; i < localStorage.length; i++) {
+        if (localStorage.key(i)?.startsWith('anes.draft.manual-volume:')) { failed = true; break; }
+      }
+    } catch { /* хранилище недоступно */ }
+  }
   if (failed) return 'failed';
   return 'saved';
 }
@@ -175,6 +182,7 @@ export function scanStoredDrafts() {
       if (k.startsWith(DICT_PREFIX) && draftAlive(localStorage.getItem(k))) drafts.set(k, 'Есть несохранённый черновик диктовки.');
       else if (k.startsWith(LIMIT_PREFIX)) drafts.set(k, 'Есть несохранённый предел анализа.');
       else if (k.startsWith('anes.casepending.')) { /* старый ключ не удаляем: его показывает migrateLegacy */ }
+      else if (k.startsWith(DRAFT_PREFIX + 'manual-volume:')) { if (!drafts.has(k)) drafts.set(k, 'Есть несохранённый объём препарата. Черновик остаётся на устройстве.'); }
       else if (k.startsWith(DRAFT_PREFIX) && draftAlive(localStorage.getItem(k))) drafts.set(k, 'Есть несохранённый черновик.');
     }
   } catch { /* хранилище недоступно */ }

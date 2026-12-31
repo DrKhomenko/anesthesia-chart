@@ -1041,3 +1041,4 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
  .app .main.main-maint .vitals-card .remind-line-main .remind-wide,.app .main.main-maint .vitals-card .remind-line-act .remind-wide{display:none}
  .app .main.main-maint .vitals-card .remind-line .remind-narrow{display:inline}
 }
+@media screen and (max-width:600px){.pdoc{max-width:100%;overflow-wrap:anywhere}.pdoc .kv{grid-template-columns:repeat(2,minmax(0,1fr))}.pdoc .pdoc-head{flex-wrap:wrap;gap:4px!important}.pdoc table{display:block;width:100%;max-width:100%;overflow-x:auto}}

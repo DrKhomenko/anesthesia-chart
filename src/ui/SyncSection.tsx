@@ -1,4 +1,5 @@
 import { BrandLoginLogo } from './brand';
+import { recoverVolumeDrafts } from './volumeRecovery';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { adminForOutput, db, doseDeviation, getLocalSettings, persistenceStatus, workingWeight, type CaseRec, type DrugAdmin, type LocalSettings } from '../db/db';
@@ -11,6 +12,7 @@ import { takeCaseReturn } from './MissingCase';
 import { go } from './App';
 
 export async function downloadAllCases(): Promise<void> {
+  await recoverVolumeDrafts();
   const names = ['cases', 'drugAdmins', 'vitals', 'infusions', 'events', 'alarms', 'regionalBlocks', 'caseTimers'] as const;
   const tables = await db.transaction('r', names.map(t => db.table(t)), async () => {
     const out: Record<string, unknown[]> = {};

@@ -1,5 +1,6 @@
 import type { Table } from 'dexie';
 import { notePulledCase } from '../ui/unsaved';
+import { recoverVolumeDrafts } from '../ui/volumeRecovery';
 import { db as defaultDb, uuid, workingWeight, type ChartDB, type AuditEntry } from '../db/db';
 import { SYNC_TABLES, decideMerge, seenKeyOf, fromRemote, naturalKey, newer, toRemote, parseCursor, SyncHttpError, errorBrief, type Cursor, type LocalRow, type PushResult, type RemoteRow, type RemoteTable, type SyncStep, type SyncTable } from './core';
 import type { SyncClient } from './client';
@@ -54,6 +55,7 @@ async function pushChunk(client: SyncClient, t: SyncTable, chunk: LocalRow[], fa
 
 /** Один проход: отправить всё «ждёт отправки», затем забрать новое с сервера. Очередь — это сами записи с syncState = pending. */
 export async function syncOnce(client: SyncClient, cursorStr: string | null | undefined, d: ChartDB = defaultDb): Promise<SyncResult> {
+  if (d === defaultDb) await recoverVolumeDrafts();
   let pushed = 0, pulled = 0, received = 0, conflicts = 0;
   const failed: FailedItem[] = [];
   let fullPull = false;

@@ -21,6 +21,7 @@ import { listenUnsavedStorage, scanJournal, scanStoredDrafts, useQuotaMessage, u
 import { canRetryMark, discardUnsavedMark, retryUnsavedMark } from './unsavedRetry';
 import { ServerConflictChoice } from './ServerConflictChoice';
 import { Header } from './Header';
+import { hasVolumeDrafts, recoverVolumeDrafts } from './volumeRecovery';
 import { PatientStrip, stripWeight } from './PatientStrip';
 import { AsaReminder } from './AsaGuide';
 import { IcuImportScreen, IcuInbox, IcuLinkBadge } from './IcuLinkUi';
@@ -74,7 +75,7 @@ export function subtitle(c: CaseRec) {
   return [weight === null ? 'Сначала выберите вес' : Number.isFinite(w) ? `${fmt(w)} кг` : null, c.ageText || null, SEX_RU[c.sex] ?? null, c.asaClass ? `ASA ${c.asaClass}${c.asaEmergency ? 'E' : ''}` : null].filter(Boolean).join(' · ') || 'Новая карта';
 }
 
-export function App() {
+function AppContent() {
   const [route, setRoute] = useState<Route>(parseHash());
   const phone = usePhone();
   const [statusOpen, setStatusOpen] = useState(false);
@@ -155,14 +156,13 @@ export function App() {
   const unsentCount = syncWarning?.count ?? 0;
   const saveLabel = save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете';
   const weightConflict = allMarks.some(isWeightConflict);
-  const chipLabel = unsentCount > 0 ? 'Не отправлено ' + unsentCount
+  const chipLabel = save !== 'saved' ? 'Не сохранено'
+    : unsentCount > 0 ? 'Не отправлено ' + unsentCount
     : weightConflict ? 'Конфликт веса'
-    : save === 'saving' ? 'Сохраняю…'
-    : save === 'failed' ? 'Не сохранено'
     : syncWarning?.off ? 'Синхр. выключена'
     : !online ? 'Нет сети' : 'Сохранено';
   const unsentAge = syncWarning && unsentCount > 0 && syncWarning.oldest !== null ? Math.max(syncWarning.now, Date.now()) - syncWarning.oldest : 0;
-  const dotColor = unsentAge > 300_000 ? ' late' : unsentAge > 60_000 ? ' aging' : '';
+  const dotColor = save !== 'saved' ? ' aging' : unsentAge > 300_000 ? ' late' : unsentAge > 60_000 ? ' aging' : '';
   const chipDescription = [weightConflict ? 'Карта не отправлена: конфликт веса. Выберите вес во вкладке «Шапка».' : '', saveLabel, unsavedNote, ...allMarks.map(m => m.text),
     syncWarning ? (syncWarning.off ? 'Синхронизация выключена · не отправлено: ' + unsentCount : 'Не отправлено карт: ' + unsentCount) : '',
     !online ? 'Нет сети' : ''].filter(Boolean).join('. ');
@@ -276,6 +276,18 @@ export function App() {
             ? <InductionScreen key={route.id} id={route.id} onSaved={setSave} />
             : <RecoveryScreen key={route.id} id={route.id} onSaved={setSave} />)}
   </div>;
+}
+
+export function App() {
+  const [ready, setReady] = useState(() => !hasVolumeDrafts());
+  useEffect(() => {
+    if (ready) return;
+    let active = true;
+    const done = () => { if (active) setReady(true); };
+    void recoverVolumeDrafts().then(done, done);
+    return () => { active = false; };
+  }, [ready]);
+  return ready ? <AppContent /> : <div className="main muted" role="status">Сохраняю объём препарата…</div>;
 }
 
 function CaseList() {

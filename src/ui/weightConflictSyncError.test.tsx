@@ -48,7 +48,7 @@ it.each([390, 1024])('ширина %i: конфликт веса явно объ
   expect(error?.textContent).toContain('разный вес');
   expect(error?.textContent).toContain('выберите правильный вес');
   expect(error?.querySelector('a')?.getAttribute('href')).toBe('#/case/fake-case/header');
-  if (width === 390) expect(el.querySelector('.phone-status-chip')?.textContent).toMatch(/Конфликт веса|Не отправлено \d+/);
+  if (width === 390) expect(el.querySelector('.phone-status-chip')?.textContent).toBe('Не сохранено');
 
   const take = [...el.querySelectorAll('button')].find(b => b.textContent === 'Взять с сервера');
   expect(take).toBeTruthy();

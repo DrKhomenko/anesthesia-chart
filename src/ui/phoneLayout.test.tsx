@@ -39,9 +39,8 @@ it.each([390, 768])('ширина %i: разделы и раскрываемая
   for (const name of ['Карты', 'Таймер', 'Надиктовать']) expect(el.querySelector('.hdr button[aria-label="' + name + '"]')).not.toBeNull();
   expect(chip).not.toBeNull();
   expect(chip!.closest('.phone-status')!.querySelector('.clock')).not.toBeNull();
-  for (let i = 0; i < 60 && !chip!.textContent?.includes('Не отправлено'); i++) await tick();
-  expect(chip!.textContent).toBe('Не отправлено 1');
-  expect(chip!.querySelector('.phone-status-dot')).not.toBeNull();
+  expect(chip!.textContent).toBe('Не сохранено');
+  expect(chip!.querySelector('.phone-status-dot')!.className).toContain('aging');
   expect(el.querySelector('#phone-status-details')).toBeNull();
   await act(async () => { chip!.click(); });
   expect(chip!.getAttribute('aria-expanded')).toBe('true');
