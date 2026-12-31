@@ -4,6 +4,7 @@ import { db, getLocalSettings } from '../db/db';
 import { SYNC_TABLES } from '../sync/core';
 import { syncConfigured } from '../sync/run';
 import { flushOpenCase } from './useCase';
+import { useUnsavedMarks, type UnsavedMark } from './unsaved';
 
 export async function pendingCases(): Promise<{ count: number; oldest: number | null }> {
   const ids = new Set<string>();
@@ -48,3 +49,26 @@ export function SyncWarning({ data, place = '' }: { data: SyncWarningData; place
     {data.count > 0 && <span>Не отправлено карт: {data.count}</span>}
   </div>;
 }
+
+export const isWeightConflict = (m: UnsavedMark) => !!m.serverConflict && m.entityType === 'Case' && !!m.caseId && (m.path || m.field) === 'weightKg';
+
+/** Отправка остановлена, пока врач не выберет вес. */
+export function WeightConflictSyncError() {
+  const all = useUnsavedMarks();
+  const conflicts = all.filter(isWeightConflict);
+  const names = useLiveQuery(async () => {
+    const out: Record<string, string> = {};
+    for (const m of unsavedWeightIds(all)) out[m] = (await db.cases.get(m))?.patientName || 'Без клички';
+    return out;
+  }, [all]);
+  if (!conflicts.length) return null;
+  return <>{conflicts.map(m => <div key={m.key} role="alert" className="note weight-conflict-sync" style={{ margin: '8px 12px 0', flex: 'none', color: 'var(--red-text)', background: 'color-mix(in srgb,var(--red) 10%,var(--card))' }}>
+    Карта «{names?.[m.caseId!] || m.patientName || 'Без клички'}» не отправлена полностью: на этом устройстве и на сервере указан разный вес пациента.
+    Данные сохранены на этом устройстве. Откройте вкладку «Шапка» и выберите правильный вес — после этого карточка и введения препаратов отправятся при следующей синхронизации.{' '}
+    <a href={'#/case/' + m.caseId + '/header'} style={{ color: 'inherit', textDecoration: 'underline' }} onClick={e => {
+      e.preventDefault();
+      void flushOpenCase().then(() => { location.hash = '/case/' + m.caseId + '/header'; });
+    }}>Открыть «Шапка» и выбрать вес</a>
+  </div>)}</>;
+}
+const unsavedWeightIds = (all: UnsavedMark[]) => all.filter(isWeightConflict).map(m => m.caseId!);

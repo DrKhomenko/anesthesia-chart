@@ -11,7 +11,7 @@ import { RecoveryScreen } from './RecoveryScreen';
 import { PrintView } from './PrintView';
 import { computeTimeline, timelineSummary, timelineCompact } from '../core/timeline';
 import { useSyncLoop } from './useSync';
-import { useSyncWarning, SyncWarning } from './SyncWarning';
+import { useSyncWarning, SyncWarning, WeightConflictSyncError, isWeightConflict } from './SyncWarning';
 import { flushOpenCase } from './useCase';
 import { TimerBar } from './TimerBar';
 import { installReminderAudioUnlock } from './reminderAudio';
@@ -154,14 +154,15 @@ export function App() {
   const addressNotice = <>{typeof location !== 'undefined' && isGithubPagesHost(location.hostname) && <div className="work-addr">Рабочий адрес: <a href={ANESTHESIA_CHART_URL + location.hash}>icu.152-234-212-35.sslip.io</a></div>}</>;
   const unsentCount = syncWarning?.count ?? 0;
   const saveLabel = save === 'saving' ? 'Сохраняю…' : save === 'failed' ? 'Не сохранено' : 'Сохранено на планшете';
-  const chipLabel = save === 'saving' ? 'Сохраняю…'
+  const weightConflict = allMarks.some(isWeightConflict);
+  const chipLabel = weightConflict ? 'Конфликт веса' : save === 'saving' ? 'Сохраняю…'
     : save === 'failed' ? (unsavedNote && marks.length === 0 && legacy.length === 0 && !unsavedNote.includes('не записался') ? 'Черновик' : 'Не сохранено')
     : unsentCount > 0 ? 'Не отправлено: ' + unsentCount
     : syncWarning?.off ? 'Синхр. выключена'
     : !online ? 'Нет сети' : 'Сохранено';
-  const chipSecond = unsentCount > 0 && save !== 'saved' ? 'Не отправлено: ' + unsentCount
+  const chipSecond = weightConflict ? 'Не отправлено' + (unsentCount > 0 ? ': ' + unsentCount : '') : unsentCount > 0 && save !== 'saved' ? 'Не отправлено: ' + unsentCount
     : save !== 'saved' && syncWarning?.off ? 'Синхр. выключена' : '';
-  const chipDescription = [saveLabel, unsavedNote, ...allMarks.map(m => m.text),
+  const chipDescription = [weightConflict ? 'Карта не отправлена: конфликт веса. Выберите вес во вкладке «Шапка».' : '', saveLabel, unsavedNote, ...allMarks.map(m => m.text),
     syncWarning ? (syncWarning.off ? 'Синхронизация выключена · не отправлено: ' + unsentCount : 'Не отправлено карт: ' + unsentCount) : '',
     !online ? 'Нет сети' : ''].filter(Boolean).join('. ');
   const pw = cur ? stripWeight({ weight_kg: patientWeight !== null && Number.isFinite(parseNum(patientWeight)) ? parseNum(patientWeight) : null, weighed_at: null,
@@ -177,7 +178,7 @@ export function App() {
       compact={phone}
       actions={phone ? phoneActions : undefined}
       extra={phone ? <div className="phone-status">
-        <button type="button" className={'phone-status-chip' + (save === 'failed' ? ' failed' : '')} aria-expanded={statusOpen} aria-controls="phone-status-details"
+        <button type="button" className={'phone-status-chip' + (save === 'failed' || weightConflict ? ' failed' : '')} aria-expanded={statusOpen} aria-controls="phone-status-details"
           aria-label={'Статус: ' + chipDescription} title={chipDescription} onClick={() => setStatusOpen(o => !o)}>
           <span>{chipLabel}</span>{chipSecond && <span>{chipSecond}</span>}
         </button>
@@ -246,6 +247,7 @@ export function App() {
 
 
       {!phone && noteNotices}
+      <WeightConflictSyncError />
       {route.v === 'case' && <ServerConflictChoice caseId={route.id} />}
       {!phone && markNotices}
 
