@@ -35,5 +35,7 @@ it('JSON-экспорт содержит версию формата и явну
   expect(json.formatVersion).toBe(1);
   expect(Object.fromEntries(json.tables.drugAdmins.map((a: { id: string; confirmationRequired: boolean }) => [a.id, a.confirmationRequired])))
     .toEqual({ normal: false, dev: true, confirmed: false, pending: true });
+  expect(Object.fromEntries(json.tables.drugAdmins.map((a: { id: string; confirmationReasons: string[] }) => [a.id, a.confirmationReasons])))
+    .toEqual({ normal: [], dev: ['dose_deviation'], confirmed: [], pending: ['no_weight'] });
   expect((await db.drugAdmins.get('dev') as unknown as Record<string, unknown>).confirmationRequired).toBeUndefined();
 });

@@ -24,10 +24,11 @@ export async function downloadAllCases(): Promise<void> {
   });
   tables.drugAdmins = (tables.drugAdmins as DrugAdmin[]).map(a => {
     const d = doseDeviation(a);
-    const confirmationRequired = !!(a.pendingWeight || a.volumeBasis === 'unconfirmed'
-      || (d?.needsConfirmation && !d.confirmed)
-      || unsavedMarks().some(m => m.serverConflict && m.entityType === 'Case' && m.caseId === a.caseId && (m.path || m.field) === 'weightKg'));
-    return { ...adminForOutput(a), confirmationRequired };
+    const confirmationReasons: string[] = [];
+    if (d?.needsConfirmation && !d.confirmed) confirmationReasons.push('dose_deviation');
+    if (a.pendingWeight || unsavedMarks().some(m => m.serverConflict && m.entityType === 'Case' && m.caseId === a.caseId && (m.path || m.field) === 'weightKg')) confirmationReasons.push('no_weight');
+    if (a.volumeBasis === 'unconfirmed') confirmationReasons.push('volume_unconfirmed');
+    return { ...adminForOutput(a), confirmationRequired: confirmationReasons.length > 0, confirmationReasons };
   });
   // Локальные настройки входа не экспортируются.
   const json = JSON.stringify({ formatVersion: 1, exportedAt: new Date().toISOString(), tables }, (key, value) => {
